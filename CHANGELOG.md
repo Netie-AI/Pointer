@@ -2,6 +2,15 @@
 
 Append-only. Never edited, only added to. Newest first.
 
+## 2026-09-11 - Acting bezel (DR-0007)
+
+Pointer is Cortex's hand. When Act or a live mandate has the keyboard or mouse,
+a click-through overlay breathes around the display (steal) or in the corner
+(pet, one steal verb). Not Frame crop, not Clicky, not the stage orb, no
+`backdrop-filter`. HUD chip Stop still ends the grant. Gate:
+`node test/invariants/acting-bezel.test.js`. Founder F37 picked `bezel-yes-dr`
+and a narrowed `pet-yes-dr`. Hidden unattended Act stays refused.
+
 ## 2026-09-05 - Chrome that fits, and Folders
 
 Two things the screenshot harness paid for on its first day.

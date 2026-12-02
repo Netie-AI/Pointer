@@ -29,6 +29,7 @@ the issue wins.
 | Recipes / coworker SOPs | `electron/netie/recipes.js`, `coworker.js` |
 | Word safe API | `electron/netie/word-coworker.js` |
 | Driver (SendInput) | `electron/netie/driver.js` |
+| Acting bezel | `electron/netie/acting-bezel.js`, `electron/acting-bezel.html` |
 | Safety / plan-guard | `electron/netie/safety.js`, `plan-guard.js` |
 | STT chain | `electron/netie/transcriber.js` |
 | UI visual refs | `docs/ui-refs/perplexity-computer/INDEX.md` |

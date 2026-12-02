@@ -8,8 +8,8 @@
    `netie/ledger.js` is an append-only hash-chained local log written BEFORE
    Cortex, so an outage costs sync, not the record. `netie/mandate.js` is a
    narrow expiring grant; authority never rides on the action (A-0005 stays
-   shut), payment is never coverable, and the HUD shows a live "Acting in X"
-   chip with one-click Stop and no grant channel. Gated in `npm test`.
+   shut), payment is never coverable. HUD chip plus DR-0007 screen-edge bezel
+   disclose when the hand is on the keys; Stop stays on the chip. `npm test`.
 1. **Punctuated write-in-Word hits the recipe, not the clipboard stub.**
    Failed steps surface; Plan finished never overwrites a coworker
    refusal. Closed #3 #10 #11 #14 #17 stay closed. (CHANGELOG 2026-08-23.)

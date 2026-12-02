@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(sort -k1 -n)"
+    ]
+  }
+}

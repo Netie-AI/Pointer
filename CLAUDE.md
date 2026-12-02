@@ -63,4 +63,5 @@ Read this before any edit.
 3. **Fixed top chrome, not floating chat identity.** Status/suggest pills and the
    command bar may live as fixed HUD chrome (Perplexity Computer style). Do not
    restore cursor-following floating chat bubbles, Clicky ring, or stage orb as
-   product identity.
+   product identity. DR-0007 acting bezel (screen-edge steal light or corner pet
+   accent) is disclosure that the hand is on the keys, not a companion.

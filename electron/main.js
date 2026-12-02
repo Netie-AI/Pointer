@@ -49,6 +49,11 @@ const { shouldAcceptFrame, detectCaptureCommand } = require("./netie/capture-gat
 /** Plan parked while the human answers the enquire panel. */
 let pendingEnquire = null;
 const { setPrivacyVeil } = require("./netie/privacy-veil");
+const {
+  setActingBezel,
+  applyProtection: applyBezelProtection,
+  modeForPlan,
+} = require("./netie/acting-bezel");
 const { shouldVerifyStep, verdictWhenSkipped } = require("./netie/verify");
 const { parsePoints, toOverlayEvent } = require("./netie/point-overlay");
 const { humanizeError, shortError } = require("./netie/errors");
@@ -179,6 +184,15 @@ const eco = new NetieEcosystem({ deviceId: `netie-clicks:${hot.deviceId}`, ledge
 const mandates = createMandateStore({
   onEvent: (event, payload) => {
     void eco.audit(`clicks.${event}`, payload || {});
+    try {
+      if (event === "mandate.granted") {
+        setActingBezel(true, bezelDeps("steal"));
+      } else if ((event === "mandate.revoked" || event === "mandate.denied") && !planRunning) {
+        if (mandates.active().length === 0) setActingBezel(false, bezelDeps());
+      }
+    } catch (err) {
+      console.error("acting bezel:", (err && err.message) || err);
+    }
   },
 });
 const brain = new PersonalBrain({
@@ -702,6 +716,17 @@ function captureVisible() {
   return settings.get("captureVisible") === true;
 }
 
+function bezelDeps(mode) {
+  return {
+    mode: mode || "steal",
+    BrowserWindow,
+    screen,
+    path,
+    rootDir: __dirname,
+    protect: !captureVisible(),
+  };
+}
+
 function applyContentProtection(visible) {
   const protect = !visible;
   for (const win of [hudWindow, stageWindow, panelWindow, overlayWindow]) {
@@ -713,6 +738,7 @@ function applyContentProtection(visible) {
       }
     }
   }
+  applyBezelProtection(protect);
   return { protected: protect };
 }
 
@@ -1435,6 +1461,11 @@ async function executeApproved(actions) {
   }
   grabKillSwitch();
   setPresence(PresenceEvents.START);
+  try {
+    setActingBezel(true, bezelDeps(modeForPlan(actions)));
+  } catch (err) {
+    console.error("acting bezel:", (err && err.message) || err);
+  }
   sendHud({ type: "plan-running", on: true });
   // The status pill (Perplexity refs 08/09) shipped with an element, CSS and a
   // renderer branch, and nothing ever sent it — so a run showed no progress at
@@ -1780,6 +1811,12 @@ async function executeApproved(actions) {
     } catch {
       /* ok */
     }
+    try {
+      if (mandates.active().length) setActingBezel(true, bezelDeps("steal"));
+      else setActingBezel(false, bezelDeps());
+    } catch {
+      /* ok */
+    }
     demoDebug.endRun({
       aborted: Boolean(abortPlan),
       steps: results.length,
@@ -1845,6 +1882,11 @@ function disarmSession() {
   reconcileRecallDaemon();
   stopTicks();
   closeOverlay();
+  try {
+    setActingBezel(false, bezelDeps());
+  } catch {
+    /* ok */
+  }
   hideStage();
   hideHud();
   sendToPanel("clicks:state", { state, hotkey: HOTKEY });

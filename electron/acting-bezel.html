@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Pointer acting</title>
+    <style>
+      html, body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+        pointer-events: none;
+        user-select: none;
+      }
+      /* Full steal: breathing light around the display. Solid edges only. */
+      .edge {
+        position: fixed;
+        pointer-events: none;
+        z-index: 1;
+        opacity: 0;
+      }
+      body.steal .edge {
+        animation: bezel-breathe 1.8s ease-in-out infinite;
+      }
+      .edge.top, .edge.bottom {
+        left: 0; right: 0; height: 14px;
+      }
+      .edge.top { top: 0; background: linear-gradient(to bottom, rgba(180, 83, 9, 0.72), transparent); }
+      .edge.bottom { bottom: 0; background: linear-gradient(to top, rgba(180, 83, 9, 0.72), transparent); }
+      .edge.left, .edge.right {
+        top: 0; bottom: 0; width: 14px;
+      }
+      .edge.left { left: 0; background: linear-gradient(to right, rgba(180, 83, 9, 0.72), transparent); }
+      .edge.right { right: 0; background: linear-gradient(to left, rgba(180, 83, 9, 0.72), transparent); }
+
+      /* One small task: fixed corner accent. Not Clicky. Not a stage orb. */
+      #pet {
+        display: none;
+        position: fixed;
+        right: 22px;
+        bottom: 22px;
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        z-index: 2;
+        background: radial-gradient(circle at 35% 30%, #fde68a 0%, #d97706 42%, #92400e 100%);
+        box-shadow: 0 0 18px rgba(217, 119, 6, 0.55);
+      }
+      body.pet #pet {
+        display: block;
+        animation: pet-breathe 1.8s ease-in-out infinite;
+      }
+      body.pet .edge { display: none; }
+
+      @keyframes bezel-breathe {
+        0%, 100% { opacity: 0.45; }
+        50% { opacity: 1; }
+      }
+      @keyframes pet-breathe {
+        0%, 100% { opacity: 0.55; transform: scale(0.92); }
+        50% { opacity: 1; transform: scale(1); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .edge, #pet { animation: none; opacity: 0.85; transform: none; }
+        body.steal .edge { opacity: 0.85; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="edge top"></div>
+    <div class="edge right"></div>
+    <div class="edge bottom"></div>
+    <div class="edge left"></div>
+    <div id="pet" aria-hidden="true"></div>
+    <script>
+      function apply() {
+        const mode = location.hash === "#pet" ? "pet" : "steal";
+        document.body.className = mode;
+      }
+      apply();
+      window.addEventListener("hashchange", apply);
+    </script>
+  </body>
+</html>
