@@ -104,7 +104,7 @@ test("one persistent worker serves many ops; coords go through toPhysical", asyn
   await d.scroll(-240, { x: 50, y: 60 });
 
   assert.strictEqual(state.spawned, 1, "worker must be reused across ops");
-  const [click, move, type, combo, wheel] = state.ops;
+  const [click, move, type, combo, wheel] = state.ops.filter((o) => o.op !== "put");
   assert.deepStrictEqual(
     { op: click.op, x: click.x, y: click.y, right: click.right },
     { op: "click", x: 20, y: 40, right: false }
