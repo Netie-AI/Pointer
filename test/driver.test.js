@@ -9,7 +9,7 @@
 const assert = require("assert");
 const { EventEmitter } = require("events");
 const { PassThrough } = require("stream");
-const { InputDriver, VK, MOD_VK, parseKeyCombo, vkOf } = require("../electron/netie/driver");
+const { InputDriver, shortScript, VK, MOD_VK, parseKeyCombo, vkOf } = require("../electron/netie/driver");
 
 let pass = 0;
 const fails = [];
@@ -311,6 +311,22 @@ test("long text goes in pieces and keeps every letter", async () => {
   assert.ok(parts.length > 1);
   assert.strictEqual(parts.join(""), text);
   d.dispose();
+});
+
+test("text goes straight into a standard box, and keys are the fallback", async () => {
+  for (const [put, via] of [[true, "put"], [false, "keys"]]) {
+    const state = {};
+    const d = new InputDriver({ spawnImpl: fakeSpawn((m) => (m.op === "put" ? { put } : null), state) });
+    await d.typeText("Invoice 1042");
+    assert.strictEqual(d.last.via, via);
+    assert.strictEqual(state.ops.some((o) => o.op === "type"), !put);
+    d.dispose();
+  }
+});
+
+test("the worker fits on a Windows command line", () => {
+  const size = Buffer.from(shortScript(), "utf16le").toString("base64").length;
+  assert.ok(size < 30000, `worker is ${size} characters`);
 });
 
 test("open waits until the new window is in front", async () => {
