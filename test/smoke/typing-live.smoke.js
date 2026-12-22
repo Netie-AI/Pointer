@@ -18,6 +18,11 @@ const { InputDriver } = require("../../electron/netie/driver");
     const typed = await d.perform({ type: "type", value: text });
     console.log("type", JSON.stringify(typed), JSON.stringify(d.lastReadBack));
     assert.strictEqual(typed.readBack, true, "the box must read back as the typed text");
+    assert.strictEqual(d.last.via, "put", "a standard box takes the text directly");
+    // The fallback for every other box: real, paced keys.
+    const keys = " pressed 1042 RM";
+    await d._send({ op: "type", b64: Buffer.from(keys, "utf8").toString("base64") });
+    assert.strictEqual(await d.holdsText(text + keys), true, "paced keys arrive unchanged");
     assert.strictEqual(await d.holdsText("words nobody typed"), false, "the check must be able to say no");
     console.log("PASS typing-live");
   } finally {

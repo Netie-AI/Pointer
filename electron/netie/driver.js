@@ -127,6 +127,25 @@ public class NetieInput {
     var sb = new System.Text.StringBuilder(200000); IntPtr r;
     return SendMessageTimeout(h, 0x000D, (IntPtr)sb.Capacity, sb, 2, 1000, out r) == IntPtr.Zero ? null : sb.ToString();
   }
+  [StructLayout(LayoutKind.Sequential)]
+  public struct GUITHREADINFO {
+    public int cbSize; public int flags; public IntPtr hwndActive; public IntPtr hwndFocus; public IntPtr hwndCapture;
+    public IntPtr hwndMenuOwner; public IntPtr hwndMoveSize; public IntPtr hwndCaret; public RECT rcCaret;
+  }
+  [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+  static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint f, uint ms, out IntPtr r);
+  // Put the text at the cursor of a standard Windows box (EM_REPLACESEL, can be undone).
+  // Pressed keys can arrive changed: Notepad turned "Invoice 1042, RM" into "Invoice 4442,MMM".
+  public static bool PutText(string s) {
+    var g = new GUITHREADINFO(); g.cbSize = Marshal.SizeOf(typeof(GUITHREADINFO));
+    if (!GetGUIThreadInfo(0, ref g) || g.hwndFocus == IntPtr.Zero) return false;
+    var c = new System.Text.StringBuilder(64); GetClassName(g.hwndFocus, c, 64);
+    if (!System.Text.RegularExpressions.Regex.IsMatch(c.ToString(), "^(Edit|RichEdit.*)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return false;
+    IntPtr r;
+    return SendMessageTimeout(g.hwndFocus, 0x00C2, (IntPtr)1, s.Replace("\\r\\n","\\n").Replace("\\n","\\r\\n"), 2, 3000, out r) != IntPtr.Zero;
+  }
   public static string FgInfo() {
     IntPtr h = GetForegroundWindow();
     var sb = new System.Text.StringBuilder(512);
@@ -168,6 +187,7 @@ while (-not $done) {
         [NetieInput]::Wheel([int]$m.delta)
       }
       'type'  { [NetieInput]::TypeUnicode([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.b64))) }
+      'put'   { $r.put = [NetieInput]::PutText([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.b64))) }
       'holds' {
         # Does the focused box hold this text? Only yes, no or "cannot tell" goes back.
         $r.holds = $null; $r.why = 'nothing focused'
@@ -347,6 +367,11 @@ function coworkerOutcome(type, result, extra = {}) {
   return { type, ...result, ...extra, ok, ...(error ? { error } : {}) };
 }
 
+/** Windows allows 32,767 characters on a command line, so indents and blank lines stay here. */
+function shortScript() {
+  return WORKER_SCRIPT.replace(/^[ \t]+/gm, "").replace(/^(\/\/|#).*\n/gm, "").replace(/\n{2,}/g, "\n");
+}
+
 class InputDriver {
   /**
    * @param {object} [opts]
@@ -405,7 +430,7 @@ class InputDriver {
 
   _ensureWorker() {
     if (this._worker) return this._worker;
-    const encoded = Buffer.from(WORKER_SCRIPT, "utf16le").toString("base64");
+    const encoded = Buffer.from(shortScript(), "utf16le").toString("base64");
     const child = this._spawn(
       "powershell.exe",
       ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
@@ -637,6 +662,10 @@ class InputDriver {
     const s = String(text ?? "");
     this.last = { op: "type", len: s.length };
     if (this.dryRun) return this.last;
+    const whole = Buffer.from(s, "utf8").toString("base64");
+    const put = s ? await this._send({ op: "put", b64: whole }).catch(() => null) : null;
+    this.last.via = put && put.put === true ? "put" : "keys";
+    if (this.last.via === "put") return this.last;
     // Letters are paced, so long text goes in pieces and no piece hits the op timeout.
     const letters = Array.from(s);
     for (let i = 0; i < letters.length; i += 100) {
@@ -1094,4 +1123,5 @@ class InputDriver {
   }
 }
 
-module.exports = { InputDriver, coworkerOutcome, VK, MOD_VK, parseKeyCombo, vkOf, attachWindowBox };
+module.exports = {
+  shortScript, InputDriver, coworkerOutcome, VK, MOD_VK, parseKeyCombo, vkOf, attachWindowBox };
