@@ -265,7 +265,14 @@ function reviewPlan(actions, policy = {}) {
   };
 }
 
+/** The executor's gate: an "approve" step without a person's yes never runs. */
+function waitsForYes(action) {
+  const d = action && action.safety && action.safety.disposition;
+  return d === "approve" && action._approved !== true;
+}
+
 module.exports = {
+  waitsForYes,
   ActionTier,
   TIER_NAME,
   classifyAction,
