@@ -9,6 +9,7 @@
 const { guardPlan } = require("./plan-guard");
 const { reviewPlan } = require("./safety");
 const { deliverTextActions } = require("./delivery");
+const { checkDo, gateText } = require("../../hands/steps");
 
 function parseActRequest(params) {
   const src = params && typeof params === "object" ? params : {};
@@ -299,7 +300,39 @@ async function prepareComputerAct(params, deps = {}) {
   };
 }
 
+/**
+ * Steps that name a control by its ref from a hands look. Same order as every other act: Cortex, then a
+ * person's yes, then the host. autoRunSensible never applies here: each list of steps needs its own yes.
+ */
+async function runHandsAct(params, deps) {
+  if (params.instruction || params.goal || params.text || (Array.isArray(params.actions) && params.actions.length)) {
+    return { ok: false, reason: "send hands steps on their own" };
+  }
+  const plan = checkDo(params.hands);
+  if (!plan.ok) return plan;
+  if (typeof deps.secure !== "function") return { ok: false, blocked: true, reason: "no Cortex /dms/secure gate" };
+  const gate = await deps.secure({ text: gateText(plan.steps), request: { hands: plan } });
+  if (!gate || gate.ok !== true) {
+    return { ok: false, blocked: true, reason: (gate && (gate.reason || gate.text)) || "no Cortex /dms/secure gate" };
+  }
+  if (params.approved !== true) {
+    return {
+      ok: true,
+      gated: true,
+      ran: false,
+      needsApproval: true,
+      hands: plan.request,
+      reason: "needs approval; pass approved:true after a human nod",
+    };
+  }
+  if (!deps.hands) return { ok: true, gated: true, ran: false, reason: "hands are not available on this computer" };
+  const out = await deps.hands.do(plan.request);
+  // ran is about the request reaching the host; ok is whether every step did what it should.
+  return { ok: out.ok === true, gated: true, ran: true, hands: out, ...(out.ok ? {} : { reason: out.stopped || out.error || "stopped" }) };
+}
+
 async function runComputerAct(params, deps = {}) {
+  if (params && typeof params === "object" && params.hands !== undefined) return runHandsAct(params, deps);
   const prepared = await prepareComputerAct(params, deps);
   if (!prepared.ok) return prepared;
   if (prepared.needsApproval) {
