@@ -16,7 +16,7 @@ const { InputDriver } = require("../../electron/netie/driver");
     assert.strictEqual(opened.cameToFront, true, "Notepad did not come to the front");
     const text = "Netie laptop test, 22 Dec: RM 1,234.50";
     const typed = await d.perform({ type: "type", value: text });
-    console.log("type", JSON.stringify(typed));
+    console.log("type", JSON.stringify(typed), JSON.stringify(d.lastReadBack));
     assert.strictEqual(typed.readBack, true, "the box must read back as the typed text");
     assert.strictEqual(await d.holdsText("words nobody typed"), false, "the check must be able to say no");
     console.log("PASS typing-live");

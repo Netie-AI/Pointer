@@ -163,12 +163,12 @@ while (-not $done) {
       'type'  { [NetieInput]::TypeUnicode([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.b64))) }
       'holds' {
         # Does the focused box hold this text? Only yes, no or "cannot tell" goes back.
-        $r.holds = $null
+        $r.holds = $null; $r.why = 'nothing focused'
         Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes | Out-Null
         $want = ([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.b64))) -replace '\\s+', ' '
         $el = [System.Windows.Automation.AutomationElement]::FocusedElement
         if ($null -ne $el -and -not $el.Current.IsPassword) {
-          $have = $null; $pat = $null
+          $have = $null; $pat = $null; $r.why = 'no text in ' + $el.Current.ClassName
           if ($el.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pat)) {
             $have = $pat.DocumentRange.GetText(200000)
           } elseif ($el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pat)) {
@@ -642,7 +642,8 @@ class InputDriver {
     if (this.dryRun || !String(text ?? "").trim()) return null;
     await sleep(150);
     const b64 = Buffer.from(String(text), "utf8").toString("base64");
-    const r = await this._send({ op: "holds", b64 }).catch(() => null);
+    const r = await this._send({ op: "holds", b64 }).catch((err) => ({ why: err.message }));
+    this.lastReadBack = r || null; // why it could not tell, for the log and the live test
     return r && typeof r.holds === "boolean" ? r.holds : null;
   }
 
