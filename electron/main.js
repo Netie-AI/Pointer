@@ -3084,6 +3084,11 @@ async function executeApproved(actions, opts = {}) {
       } else {
         outcome.verified = needsVerify ? outcome.verified : verdictWhenSkipped(verdict.reason);
         outcome.verifyReason = verdict.reason;
+        // The driver read the box itself: that is better proof than a picture we did not take.
+        if (outcome.readBack === true) {
+          outcome.verified = true;
+          outcome.verifyReason = "read-back";
+        }
       }
 
       demoDebug.recordStep(
