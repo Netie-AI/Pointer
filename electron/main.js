@@ -227,7 +227,7 @@ const {
   describe: presenceDescribe,
 } = require("./netie/presence");
 const { FeatureFlags } = require("./netie/features");
-const { reviewPlan } = require("./netie/safety");
+const { reviewPlan, waitsForYes } = require("./netie/safety");
 const {
   STATES: ClickyStates,
   EVENTS: ClickyEvents,
@@ -2896,7 +2896,7 @@ async function executeApproved(actions, opts = {}) {
         });
         continue;
       }
-      if (d === "approve" && !action._approved) {
+      if (waitsForYes(action)) {
         results.push({ action, ok: false, skipped: "not-approved" });
         continue;
       }

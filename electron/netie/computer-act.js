@@ -248,6 +248,19 @@ function planFromInstruction(instruction, opts = {}) {
   return { ok: true, source: "chain", actions };
 }
 
+/**
+ * The executor runs an "approve" step only when it carries `_approved`. A caller may not
+ * write that itself, so it is taken off first and put back here only when the request says
+ * a person approved these exact steps. Without this every approved step was skipped.
+ */
+function carryApproval(actions, approved) {
+  return actions.map((action) => {
+    const { _approved, ...rest } = action || {};
+    const asks = rest.safety && rest.safety.disposition === "approve";
+    return approved === true && asks ? { ...rest, _approved: true } : rest;
+  });
+}
+
 async function prepareComputerAct(params, deps = {}) {
   const req = parseActRequest(params);
   if (!req.actions.length && !req.instruction) {
@@ -293,7 +306,7 @@ async function prepareComputerAct(params, deps = {}) {
     gated: true,
     needsApproval,
     autoOnly: Boolean(reviewed.autoOnly),
-    actions: reviewed.actions,
+    actions: carryApproval(reviewed.actions, req.approved),
     instruction: req.instruction,
     dropped: guarded.dropped || [],
   };
@@ -330,6 +343,7 @@ module.exports = {
   planFromInstruction,
   findWindow,
   windowClickPoint,
+  carryApproval,
   prepareComputerAct,
   runComputerAct,
   MAX_CHAIN,
