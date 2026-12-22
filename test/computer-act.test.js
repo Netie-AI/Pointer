@@ -606,6 +606,31 @@ function test(name, fn) {
     assert.strictEqual(r.result.text, "Drafted note");
   });
 
+  // The executor check from main.js, not a stand-in: a stand-in hid that nothing ever ran.
+  const { waitsForYes } = require("../electron/netie/safety");
+  const execute = async (actions) =>
+    actions.map((action) => (waitsForYes(action) ? { ok: false, skipped: "not-approved" } : { ok: true }));
+  const secure = async () => ({ ok: true });
+  const steps = [{ type: "open", value: "notepad" }, { type: "type", value: "hello" }];
+
+  await test("steps a person approved reach the hands", async () => {
+    const r = await runComputerAct({ actions: steps, approved: true }, { secure, execute });
+    assert.strictEqual(r.ran, true);
+    assert.deepStrictEqual(r.results.map((x) => x.ok), [true, true]);
+  });
+
+  await test("a step cannot approve itself", async () => {
+    const sneaky = steps.map((s) => ({ ...s, _approved: true }));
+    const asked = await runComputerAct({ actions: sneaky }, { secure, execute });
+    assert.strictEqual(asked.needsApproval, true);
+    assert.ok(!asked.ran && asked.actions.every((a) => !("_approved" in a)));
+  });
+
+  await test("main.js uses the same check this file tests", () => {
+    const src = require("fs").readFileSync(require("path").join(__dirname, "../electron/main.js"), "utf8");
+    assert.ok(/if \(waitsForYes\(action\)\)/.test(src));
+  });
+
   console.log(`\n${pass} passed, ${fails.length} failed`);
   process.exit(fails.length ? 1 : 0);
 })();
