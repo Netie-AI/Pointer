@@ -130,6 +130,11 @@ function Test-Notepad {
         if (-not $box) { throw 'no text box in the look' }
         $words = 'Netie hands self test: 12 + 3 = 15.'
         Add-Do $t (Ask @{ cmd = 'do'; look = $see.look; steps = @((New-Step $box 'type' $words)) })
+        # A second piece at the end: in an editor this goes in by keys, so both ways of writing are tried.
+        $see = Ask @{ cmd = 'see'; window = $w }
+        $more = ' Added at the end, 22 Dec: RM 1,234.50 aabbccc'
+        Add-Do $t (Ask @{ cmd = 'do'; look = $see.look; steps = @((New-Step (Get-Line $see.text '^r\d+ (document|edit) ') 'add' $more)) })
+        $words += $more
         $see = Ask @{ cmd = 'see'; window = $w }
         Add-Do $t (Ask @{ cmd = 'do'; look = $see.look; steps = @(@{ window = $w; act = 'key'; text = 'ctrl+s' }) })
         $saved = ''

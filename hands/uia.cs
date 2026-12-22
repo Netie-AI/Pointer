@@ -469,6 +469,7 @@ namespace Netie.Hands
             // Enter sends the message in a chat box, so new lines are only typed into a document on this computer.
             if (text.IndexOf('\n') >= 0 && (n.Role != "document" || Rules.IsBrowser(w.Proc)))
                 throw new HandsError("this box takes one line at a time");
+            if (text.Length > 1500) throw new HandsError("this box only takes keys, and that is too much to type; send up to 1500 characters");
             Focus(w, e);
             if (tp != null)
             {
@@ -482,17 +483,15 @@ namespace Netie.Hands
             }
             else SendKey(w, replace ? "ctrl+a" : "ctrl+end");
             if (text.Length == 0) { SendKey(w, "delete"); return; }
-            for (int i = 0; i < text.Length; i += 40)
+            for (int i = 0; i < text.Length; i++)
             {
-                SafeFocus(w); // checked again for every few words, in case something pops up
-                List<Native.Input> keys = new List<Native.Input>();
-                foreach (char c in text.Substring(i, Math.Min(40, text.Length - i)))
-                {
-                    if (c == '\n' || c == '\t') { keys.Add(Press(c == '\n' ? 0x0D : 0x09, 0)); keys.Add(Press(c == '\n' ? 0x0D : 0x09, 2)); continue; }
-                    keys.Add(Letter(c, 4));
-                    keys.Add(Letter(c, 6));
-                }
-                Send(keys);
+                if (i % 20 == 0) SafeFocus(w); // checked again every few words, in case something pops up
+                char c = text[i];
+                int vk = c == '\n' ? 0x0D : c == '\t' ? 0x09 : 0;
+                Send(new List<Native.Input> { vk != 0 ? Press(vk, 0) : Letter(c, 4), vk != 0 ? Press(vk, 2) : Letter(c, 6) });
+                // One letter at a time: sent back to back, Windows 11 Notepad turned the later ones into copies of the last
+                // (seen on a real laptop, 2026-12-22). core.cs reads the box back whatever happens here.
+                Thread.Sleep(10);
             }
         }
 
