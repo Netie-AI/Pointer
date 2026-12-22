@@ -166,15 +166,23 @@ function Test-Calculator {
         Start-Sleep -Milliseconds 1200
         $t.looks = Measure-Looks $w
         $steps = @(); $look = $null
-        foreach ($id in 'num1Button', 'num2Button', 'plusButton', 'num3Button', 'equalButton') {
-            $see = Ask @{ cmd = 'see'; window = $w; find = $id }
-            $line = Get-Line $see.text '^r\d+ button '
-            if (-not $line) { throw "no $id button (is Calculator in Standard mode?)" }
+        # Automation ids, so any display language works. The second is the older Calculator on Windows Server.
+        foreach ($ids in @('num1Button', '131'), @('num2Button', '132'), @('plusButton', '93'), @('num3Button', '133'), @('equalButton', '121')) {
+            $line = $null
+            foreach ($id in $ids) {
+                $see = Ask @{ cmd = 'see'; window = $w; find = $id }
+                $line = Get-Line $see.text '^r\d+ button '
+                if ($line) { break }
+            }
+            if (-not $line) {
+                $see = Ask @{ cmd = 'see'; window = $w }
+                throw ("no $($ids[0]) button (is Calculator in Standard mode?). It shows: " + ($see.text -replace "`n", ' | '))
+            }
             $steps += New-Step $line 'press'; $look = $see.look
         }
         Add-Do $t (Ask @{ cmd = 'do'; look = $look; steps = $steps })
-        $see = Ask @{ cmd = 'see'; window = $w; find = 'CalculatorResults' }
-        if ($see.text -notmatch 'text ".*\b15\b') { throw 'the display does not say 15' }
+        $see = Ask @{ cmd = 'see'; window = $w }
+        if (-not (Get-Line $see.text '^r\d+ text .*\b15\b')) { throw ('the display does not say 15. It shows: ' + ($see.text -replace "`n", ' | ')) }
         $t.result = 'passed'; $t.why = 'pressed 1 2 + 3 = and the display says 15'
     } catch { $t.why = $_.Exception.Message }
     finally {
