@@ -49,3 +49,7 @@ Not covered: a command panel inside another app (VS Code, Cursor) looks like any
 
     npm run test:hands          (rules and gate, on any computer with PowerShell or mono)
     hands\SelfTest.cmd C:\out   (real Windows; writes hands-report.json and hands-report.txt there)
+    npm run test:smoke:hands    (the same self test, run by CI on windows-latest)
+
+Run on real Windows so far: Notepad and Calculator on the CI runner. Not yet: Excel, browsers, the mouse fallback,
+administrator and permission screens, a scaled display.

@@ -11,7 +11,9 @@ Cortex `/dms/secure` and `approved: true`, whatever autoRunSensible says. Securi
 bank, password, command and approval windows are refused, and so are browsers
 whose address cannot be read. The coordinator now refuses requests from web
 pages (Origin) and foreign host names; before this any open page could post to
-`127.0.0.1:18010/mcp`. `uia.cs` and `SelfTest.cmd` have not run on Windows yet.
+`127.0.0.1:18010/mcp`. The self test passes with Notepad and Calculator on the
+windows-latest runner (`test/smoke/hands-live.smoke.js`). Not run yet: Excel,
+browsers, a laptop with a scaled display.
 
 ## 2026-09-07 - POINTER-EXCEL-SAFE Excel chart API-first (#64)
 

@@ -31,9 +31,9 @@
     "test:geometry": "node test/geometry.test.js",
     "test:cursor": "node test/clicky-cursor.test.js",
     "test:guard": "node test/plan-guard.test.js",
-    "test:smoke": "node test/smoke/hud-boot.smoke.js && node test/smoke/ipc-live.smoke.js && node test/smoke/hands-live.smoke.js",
+    "test:smoke": "node test/smoke/hud-boot.smoke.js && node test/smoke/ipc-live.smoke.js && node test/smoke/typing-live.smoke.js && node test/smoke/hands-live.smoke.js",
     "test:smoke:hands": "node test/smoke/hands-live.smoke.js",
-    "test:smoke:ipc": "node test/smoke/ipc-live.smoke.js"
+    "test:smoke:ipc": "node test/smoke/ipc-live.smoke.js && node test/smoke/typing-live.smoke.js"
   },
   "devDependencies": {
     "electron": "^35.0.0",
