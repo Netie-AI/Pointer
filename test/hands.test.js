@@ -50,7 +50,17 @@ function desk(host = fakeHost(), opts = {}) {
   const h = createHands({ command: process.execPath, args: ["-e", shim, host.command, ...host.args], ...opts });
   open.push(h);
   const lines = (word) => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split(/\r?\n/).filter((l) => l.startsWith(word)) : []);
-  return Object.assign(h, { acts: () => lines("ACT "), looks: () => lines("LOOK "), log });
+  // Every list names its window. Unless a test names one itself, use the header of the look it gives, as Crew does.
+  const heads = new Map();
+  const { see, do: act } = h;
+  const learn = (out) => {
+    const m = /^look (\S+) (w\d+) ("(?:[^"\\]|\\.)*") (\S+)/.exec(out.text || "");
+    if (m) heads.set(m[1], { window: m[2], title: JSON.parse(m[3]), proc: m[4] });
+    return out;
+  };
+  h.see = async (q) => learn(await see(q));
+  h.do = async (q) => learn(await act(q.in === undefined && heads.has(q.look) ? { ...q, in: heads.get(q.look) } : q));
+  return Object.assign(h, { heads, landed: () => lines("LANDED "), acts: () => lines("ACT "), looks: () => lines("LOOK "), log });
 }
 
 /** Look at a window and give back the look id and a way to turn a name into an approved step. */
@@ -67,6 +77,53 @@ async function look(h, window = "w1", q = {}) {
 }
 
 const GUARDS = [
+  {
+    name: "a second window that takes the front and keeps it gets nothing",
+    cut: ["if (r.Win.Front) return;", "return;"],
+    holds: async (h) => {
+      const l = await look(h);
+      const out = await h.do({ look: l.id, steps: [l.step("Steal and keep", "press"), { window: "w1", act: "key", text: "ctrl+a" }, { window: "w1", act: "key", text: "delete" }, l.step("File name", "type", "gone")] });
+      return out.done === 1 && /w1 is not in front, w2 "Budget\.xlsx - Excel" excel is, so nothing was sent/.test(out.stopped) && h.landed().join() === "LANDED notepad";
+    },
+  },
+  {
+    name: "a second window that takes the front gives it back before the next step",
+    cut: ["if (!r.Win.Front) _desk.Front(r.Win);", ""],
+    holds: async (h) => {
+      const l = await look(h);
+      const out = await h.do({ look: l.id, steps: [l.step("Steal", "press"), { window: "w1", act: "key", text: "ctrl+a" }, l.step("Save", "press")] });
+      return out.ok === true && h.landed().join() === "LANDED notepad,LANDED notepad,LANDED notepad";
+    },
+  },
+  {
+    name: "a list without its window is refused",
+    cut: ["if (d == null) throw new HandsError(\"name the window", "if (d == null) return Find(\"w1\"); if (d == null) throw new HandsError(\"name the window"],
+    holds: async (h) => {
+      const l = await look(h);
+      const out = await h.do({ look: l.id, in: null, steps: [{ window: "w1", act: "key", text: "delete" }] });
+      return /name the window/.test(out.error || "") && h.acts().length === 0;
+    },
+  },
+  {
+    name: "a window that shows something else by now is refused",
+    cut: ["!SameTitle(r.Win.Title, title)", "false"],
+    holds: async (h) => {
+      const l = await look(h);
+      await h.do({ look: l.id, steps: [l.step("Save", "press")] }); // the title is now "saved - Notepad"
+      const out = await h.do({ look: l.id, steps: [{ window: "w1", act: "key", text: "delete" }] });
+      return /not the window that was approved/.test(out.error || "") && h.acts().length === 1;
+    },
+  },
+  {
+    name: "a step for another window than the approved one is refused",
+    cut: ["only != null && steps[i].Room != only", "false"],
+    holds: async (h) => {
+      const other = await look(h, "w2", { find: "Row 1" });
+      const l = await look(h);
+      const out = await h.do({ look: l.id, steps: [other.step("Row 1", "press")] });
+      return /another window/.test(out.error || "") && h.acts().length === 0;
+    },
+  },
   {
     name: "a closed window is refused by app, title or web address",
     cut: ["            string why = Rules.Window(r.Win);\n            if (why != null) throw", "            string why = null;\n            if (why != null) throw"],
@@ -206,7 +263,7 @@ const GUARDS = [
     holds: async (h) => {
       const l = await look(h);
       const going = h.do({ look: l.id, steps: [l.step("Dead", "press"), l.step("Dead", "press"), l.step("Quit", "press")] });
-      while (!h.acts().length) await new Promise((r) => setTimeout(r, 10));
+      for (let i = 0; i < 500 && !h.acts().length; i++) await new Promise((r) => setTimeout(r, 10));
       await h.stop();
       const out = await going;
       return out.ok === false && /pressed stop/.test(out.stopped) && !h.acts().includes("ACT press Quit");
@@ -265,7 +322,7 @@ const GUARDS = [
     assert.match((await h.do({ look: l.id, steps: [{ ref: "r9999", act: "press" }] })).error, /not there any more/);
     assert.match((await h.do({ look: "aaaaa.1", steps: [l.step("Quit", "press")] })).error, /before a restart/);
     await h.do({ look: l.id, steps: [l.step("Quit", "press")] });
-    assert.match((await h.do({ look: l.id, steps: [l.step("Save", "press")] })).error, /not there any more/);
+    assert.match((await h.do({ look: l.id, steps: [l.step("Save", "press")] })).error, /has closed/);
     assert.deepStrictEqual(h.acts(), ["ACT press Quit"]);
   });
 
@@ -413,7 +470,8 @@ const GUARDS = [
   // ---- Pointer's gate in front of the host
 
   const step = { ref: "r1", act: "press", name: "Save", role: "button" };
-  const ask = { hands: { look: "abc.1", steps: [step] } };
+  const at = { window: "w1", title: "notes.txt - Notepad", proc: "notepad" };
+  const ask = { hands: { look: "abc.1", in: at, steps: [step] } };
   const deps = (over = {}) => {
     const seen = { gate: [], ran: [] };
     return { seen, secure: async (q) => (seen.gate.push(q.text), { ok: true }), hands: { do: async (q) => (seen.ran.push(q), { ok: true, done: 1 }) }, policy: { autoRunSensible: true, autoRunBenign: true }, ...over };
@@ -443,16 +501,21 @@ const GUARDS = [
   await test("Cortex reads names and verbs; what is typed stays here", () => {
     const t = gateText([{ ref: "r2", act: "type", role: "edit", name: "Notes", text: "salary 9000" }, step]);
     assert.strictEqual(t, 'computer.act hands: type edit "Notes" (11 characters); press button "Save"');
+    assert.match(gateText([step], at), /^computer\.act hands in "notes\.txt - Notepad" \(notepad\): press/);
   });
 
   await test("a ref step must carry the name the person read, and nothing extra", () => {
-    const bad = (s) => assert.strictEqual(checkDo({ look: "a.1", steps: [s] }).ok, false, JSON.stringify(s));
+    const bad = (s) => assert.strictEqual(checkDo({ look: "a.1", in: at, steps: [s] }).ok, false, JSON.stringify(s));
     bad({ ref: "r1", act: "press" });
     bad({ ...step, approved: "true" });
     bad({ ...step, name: "Turn off firewall" });
     bad({ ...step, text: 7 });
-    assert.strictEqual(checkDo({ look: "a.1", steps: [{ ...step, name: "Shipping" }] }).ok, true); // not the PIN in it
-    assert.strictEqual(checkDo({ look: "a.1", steps: [step], approved: true }).ok, false);
+    assert.strictEqual(checkDo({ look: "a.1", in: at, steps: [{ ...step, name: "Shipping" }] }).ok, true); // not the PIN in it
+    assert.strictEqual(checkDo({ look: "a.1", in: at, steps: [step], approved: true }).ok, false);
+    for (const w of [undefined, null, {}, { window: "w1" }, { ...at, title: "" }, { ...at, extra: "x" }]) {
+      assert.strictEqual(checkDo({ look: "a.1", in: w, steps: [step] }).ok, false);
+      assert.strictEqual(checkDo({ look: "a.1", in: w, steps: [{ window: "w1", act: "key", text: "delete" }] }).ok, false);
+    }
   });
 
   await test("hands steps cannot ride along with other actions", async () => {
@@ -476,18 +539,18 @@ const GUARDS = [
     vm.runInContext("grabKillSwitch = () => { grabbed += 1; }; releaseKillSwitch = () => { grabbed -= 1; };" + block + ";globalThis.live = liveMcp;", world);
     const call = async (method, params) => (await world.live.handle({ id: 1, method, params })).result;
     const seen = (await call("computer.observe", { hands: { window: "w1", budget: 12000 } })).hands;
-    const at = (name) => ({ ref: seen.text.match(new RegExp(`(r\\d+) button "${name}"`))[1], role: "button", name, act: "press" });
-    const asked = await call("computer.act", { hands: { look: seen.look, steps: [at("Save")] } });
+    const btn = (name) => ({ ref: seen.text.match(new RegExp(`(r\\d+) button "${name}"`))[1], role: "button", name, act: "press" });
+    const asked = await call("computer.act", { hands: { look: seen.look, in: at, steps: [btn("Vanish")] } });
     assert.strictEqual(asked.needsApproval, true);
     assert.deepStrictEqual(h.acts(), []);
-    const ran = await call("computer.act", { hands: { look: seen.look, steps: [at("Save")] }, approved: true });
+    const ran = await call("computer.act", { hands: { look: seen.look, in: at, steps: [btn("Vanish")] }, approved: true });
     assert.strictEqual(ran.ok, true, ran.reason);
-    assert.deepStrictEqual(h.acts(), ["ACT press Save"]);
+    assert.deepStrictEqual(h.acts(), ["ACT press Vanish"]);
 
-    const slow = call("computer.act", { hands: { look: seen.look, steps: [at("Dead"), at("Dead"), at("Quit")] }, approved: true });
-    while (h.acts().length < 2) await new Promise((r) => setTimeout(r, 10));
+    const slow = call("computer.act", { hands: { look: seen.look, in: at, steps: [btn("Dead"), btn("Dead"), btn("Quit")] }, approved: true });
+    for (let i = 0; i < 500 && h.acts().length < 2; i++) await new Promise((r) => setTimeout(r, 10));
     assert.strictEqual(world.grabbed, 1);
-    const second = await call("computer.act", { hands: { look: seen.look, steps: [at("Quit")] }, approved: true });
+    const second = await call("computer.act", { hands: { look: seen.look, in: at, steps: [btn("Quit")] }, approved: true });
     assert.match(second.reason, /another plan/);
     world.abortPlan = true; // what Esc sets
     assert.match((await slow).reason, /pressed stop/);
@@ -519,7 +582,7 @@ const GUARDS = [
       assert.match((await post("computer.observe", { hands: {} })).body.result.hands.text, /notes\.txt/);
       const seen = (await post("computer.observe", { hands: { window: "notepad" } })).body.result.hands;
       const [, ref] = seen.text.match(/(r\d+) edit "File name"/);
-      const hands = { look: seen.look, steps: [{ ref, act: "type", role: "edit", name: "File name", text: "c.txt" }] };
+      const hands = { look: seen.look, in: at, steps: [{ ref, act: "type", role: "edit", name: "File name", text: "c.txt" }] };
       assert.strictEqual((await post("computer.act", { hands })).body.result.needsApproval, true);
       assert.deepStrictEqual(h.acts(), []);
       // A web page in the person's browser can reach loopback too. It must not be able to say yes.

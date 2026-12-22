@@ -103,6 +103,14 @@ function Measure-Looks([string]$Window) {
 
 function New-Result([string]$App) { return [ordered]@{ app = $App; result = 'failed'; why = ''; steps = 0; step_ms = @(); how = @(); looks = $null } }
 
+# One list of steps for the window of this look, named as the person would have read it.
+function Do-Steps($See, $Steps) {
+    if ($See.text -notmatch '^look \S+ (w\d+) ("(?:[^"\\]|\\.)*") (\S+)') { throw 'cannot read the look' }
+    $in = @{ window = $Matches[1]; proc = $Matches[3] }
+    $in.title = (ConvertFrom-Json -InputObject ('{"v":' + $Matches[2] + '}')).v
+    return Ask @{ cmd = 'do'; look = $See.look; in = $in; steps = @($Steps) }
+}
+
 function Add-Do($Result, $Reply) {
     $Result.steps += @($Reply.steps).Count
     foreach ($s in @($Reply.steps)) { if ($s) { $Result.step_ms += $s.ms; $Result.how += $s.how } }
@@ -129,14 +137,14 @@ function Test-Notepad {
         $box = Get-Line $see.text '^r\d+ (document|edit) '
         if (-not $box) { throw 'no text box in the look' }
         $words = 'Netie hands self test: 12 + 3 = 15.'
-        Add-Do $t (Ask @{ cmd = 'do'; look = $see.look; steps = @((New-Step $box 'type' $words)) })
+        Add-Do $t (Do-Steps $see @((New-Step $box 'type' $words)))
         # A second piece at the end: in an editor this goes in by keys, so both ways of writing are tried.
         $see = Ask @{ cmd = 'see'; window = $w }
         $more = ' Added at the end, 22 Dec: RM 1,234.50 aabbccc'
-        Add-Do $t (Ask @{ cmd = 'do'; look = $see.look; steps = @((New-Step (Get-Line $see.text '^r\d+ (document|edit) ') 'add' $more)) })
+        Add-Do $t (Do-Steps $see @((New-Step (Get-Line $see.text '^r\d+ (document|edit) ') 'add' $more)))
         $words += $more
         $see = Ask @{ cmd = 'see'; window = $w }
-        Add-Do $t (Ask @{ cmd = 'do'; look = $see.look; steps = @(@{ window = $w; act = 'key'; text = 'ctrl+s' }) })
+        Add-Do $t (Do-Steps $see @(@{ window = $w; act = 'key'; text = 'ctrl+s' }))
         $saved = ''
         for ($n = 0; $n -lt 20 -and $saved -ne $words; $n++) { Start-Sleep -Milliseconds 150; $saved = [System.IO.File]::ReadAllText($file).Trim() }
         if ($saved -ne $words) { throw "the saved file does not hold the text (it holds $($saved.Length) characters)" }
@@ -165,7 +173,7 @@ function Test-Calculator {
         if (-not $w) { throw 'the new Calculator window was not found' }
         Start-Sleep -Milliseconds 1200
         $t.looks = Measure-Looks $w
-        $steps = @(); $look = $null
+        $steps = @()
         # Automation ids, so any display language works. The second is the older Calculator on Windows Server.
         foreach ($ids in @('num1Button', '131'), @('num2Button', '132'), @('plusButton', '93'), @('num3Button', '133'), @('equalButton', '121')) {
             $line = $null
@@ -178,9 +186,9 @@ function Test-Calculator {
                 $see = Ask @{ cmd = 'see'; window = $w }
                 throw ("no $($ids[0]) button (is Calculator in Standard mode?). It shows: " + ($see.text -replace "`n", ' | '))
             }
-            $steps += New-Step $line 'press'; $look = $see.look
+            $steps += New-Step $line 'press'
         }
-        Add-Do $t (Ask @{ cmd = 'do'; look = $look; steps = $steps })
+        Add-Do $t (Do-Steps $see $steps)
         $see = Ask @{ cmd = 'see'; window = $w }
         if (-not (Get-Line $see.text '^r\d+ text .*\b15\b')) { throw ('the display does not say 15. It shows: ' + ($see.text -replace "`n", ' | ')) }
         $t.result = 'passed'; $t.why = 'pressed 1 2 + 3 = and the display says 15'
@@ -215,7 +223,7 @@ function Test-Excel {
             $see = Ask @{ cmd = 'see'; window = $w; find = $cell[0] }
             $line = Get-Line $see.text ('^r\d+ (cell|edit) "([^"]* )?' + $cell[0] + '"')
             if (-not $line) { throw "cell $($cell[0]) is not in the look" }
-            Add-Do $t (Ask @{ cmd = 'do'; look = $see.look; steps = @((New-Step $line 'type' $cell[1])) })
+            Add-Do $t (Do-Steps $see @((New-Step $line 'type' $cell[1])))
         }
         $sum = $null
         for ($n = 0; $n -lt 20 -and $sum -ne 1234; $n++) { try { $sum = $sheet.Range('A3').Value2 } catch { } ; Start-Sleep -Milliseconds 150 }

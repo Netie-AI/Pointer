@@ -59,6 +59,7 @@ namespace Netie.Hands
         List<Node> Look(Win w, bool offscreen, int max);    // window's controls in reading order
         Node Read(Node n);                                  // the same control now, or null when it is gone
         string Act(Win w, Node n, string act, string text); // returns how it was done
+        void Front(Win w);                                  // bring it to the front; core checks that it worked
         void Start(string app);                             // one of Rules.Apps, a fresh copy with nothing passed to it
         string Picture(Win w);                              // base64 png of this window only
     }
@@ -925,17 +926,13 @@ namespace Netie.Hands
             how = "";
             if (s.App != null) return Launch(s, out how);
             Still(s.Room);
+            InFront(s.Room);
             HashSet<long> open = new HashSet<long>();
             foreach (Room x in _rooms) open.Add(x.Win.Hwnd);
             if (s.Item == null)
             {
+                if (s.Act == "front") { how = "front"; return ""; }
                 how = _desk.Act(s.Room.Win, null, s.Act, s.Text);
-                if (s.Act == "front")
-                {
-                    Refresh();
-                    if (!s.Room.Win.Front) throw new HandsError("the window did not come to the front");
-                    return "";
-                }
                 string after = Settle(s.Room, Mark(s.Room), open);
                 return after.Length > 0 ? after : "key sent; nothing visible changed";
             }
@@ -968,6 +965,43 @@ namespace Netie.Hands
             }
         }
 
+        /// <summary>The titles match, but for the star an editor puts in front of an unsaved document.</summary>
+        static bool SameTitle(string a, string b) { return Rules.Clean(a, Rules.NameMax).TrimStart('*') == Rules.Clean(b, Rules.NameMax).TrimStart('*'); }
+
+        /// <summary>The one window this list was approved for: ref, title and app must all still be what the person read.</summary>
+        Room Only(IDictionary<string, object> q, string look)
+        {
+            if (OnlyStarts(q)) return null;
+            object v;
+            IDictionary<string, object> d = q.TryGetValue("in", out v) ? v as IDictionary<string, object> : null;
+            if (d == null) throw new HandsError("name the window these steps are for: 'in' needs window, title and proc from the look");
+            foreach (string k in d.Keys)
+                if (k != "window" && k != "title" && k != "proc") throw new HandsError("unknown field '" + Rules.Clean(k, 40) + "' in 'in'");
+            string wn = Str(d, "window") ?? "", title = Str(d, "title"), proc = Str(d, "proc");
+            if (!Regex.IsMatch(wn, "^w[0-9]{1,9}$") || title == null || string.IsNullOrEmpty(proc))
+                throw new HandsError("name the window these steps are for: 'in' needs window, title and proc from the look");
+            Room r = Find(wn);
+            Allowed(r);
+            if (r.Win.Proc != proc || !SameTitle(r.Win.Title, title))
+                throw new HandsError(wn + " is not the window that was approved: it now says " + Header(r) + "; look again");
+            return r;
+        }
+
+        /// <summary>
+        /// Before every step the approved window must be the one that has the keyboard. If something else took the
+        /// front it is asked back once; if it does not come, nothing more is done.
+        /// </summary>
+        void InFront(Room r)
+        {
+            if (!r.Win.Front) _desk.Front(r.Win);
+            Refresh();
+            if (!_rooms.Contains(r)) throw new HandsError("the window closed");
+            if (r.Win.Front) return;
+            Room front = _rooms.Find(delegate(Room x) { return x.Win.Front; });
+            string who = front == null ? "nothing" : Rules.Window(front.Win) == null ? Header(front) : "a window closed to helpers";
+            throw new HandsError("w" + r.Ref + " is not in front, " + who + " is, so nothing was sent");
+        }
+
         static bool OnlyStarts(IDictionary<string, object> q)
         {
             object v;
@@ -990,10 +1024,16 @@ namespace Netie.Hands
             List<object> raw = q.TryGetValue("steps", out v) ? v as List<object> : null;
             if (raw == null || raw.Count == 0 || raw.Count > Rules.StepsMax) throw new HandsError("'steps' must be a list of 1 to " + Rules.StepsMax);
             Ready();
+            Room only = Only(q, look);
             Fresh(raw, look);
             List<Step> steps = new List<Step>();
             foreach (object x in raw) steps.Add(Check(x, steps.Count + 1)); // all are checked before the first one runs
-            foreach (Step s in steps) if (s.App == null) Allowed(s.Room);
+            for (int i = 0; i < steps.Count; i++)
+            {
+                if ((steps[i].App != null) != (only == null)) throw new HandsError("step " + (i + 1) + ": starting an app goes in a list of its own");
+                if (only != null && steps[i].Room != only) throw new HandsError("step " + (i + 1) + ": is for another window than the one approved, w" + only.Ref);
+            }
+            if (only != null) Allowed(only);
 
             List<object> log = _log;
             string stopped = null;
@@ -1052,7 +1092,7 @@ namespace Netie.Hands
         static readonly string[] Commands = { "hello", "windows", "see", "do", "stop" };
         static readonly string[][] Fields = {
             new string[] { "refuse" }, new string[0],
-            new string[] { "window", "find", "since", "budget", "picture" }, new string[] { "look", "steps" }, new string[0] };
+            new string[] { "window", "find", "since", "budget", "picture" }, new string[] { "look", "in", "steps" }, new string[0] };
         static readonly int[] Limits = { 10000, 5000, 10000, 45000, 5000 };
 
         sealed class Job

@@ -324,7 +324,7 @@ async function runHandsAct(params, deps) {
   const plan = checkDo(params.hands);
   if (!plan.ok) return plan;
   if (typeof deps.secure !== "function") return { ok: false, blocked: true, reason: "no Cortex /dms/secure gate" };
-  const gate = await deps.secure({ text: gateText(plan.steps), request: { hands: plan } });
+  const gate = await deps.secure({ text: gateText(plan.steps, plan.request.in), request: { hands: plan } });
   if (!gate || gate.ok !== true) {
     return { ok: false, blocked: true, reason: (gate && (gate.reason || gate.text)) || "no Cortex /dms/secure gate" };
   }

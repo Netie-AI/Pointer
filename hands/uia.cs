@@ -33,6 +33,8 @@ namespace Netie.Hands
         [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeoutW(IntPtr h, int m, IntPtr w, IntPtr l, int how, int ms, out IntPtr r);
+        [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeoutText(IntPtr h, int m, IntPtr w, string l, int how, int ms, out IntPtr r);
         [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
         [DllImport("user32.dll")] public static extern bool AttachThreadInput(int a, int b, bool on);
         [DllImport("kernel32.dll")] public static extern int GetCurrentThreadId();
@@ -312,9 +314,9 @@ namespace Netie.Hands
 
         string ActWindow(Win w, string act, string text)
         {
-            BringFront(w);
-            if (act == "key") { SafeFocus(w); SendKey(w, text); return "keys"; }
-            return "front";
+            if (act != "key") throw new HandsError("unknown act");
+            SendKey(w, text);
+            return "keys";
         }
 
         string ActOn(Win w, Node n, AutomationElement e, string act, string text)
@@ -341,6 +343,7 @@ namespace Netie.Hands
                         vp.SetValue(act == "add" ? (n.Value ?? "") + text : text);
                         return "value";
                     }
+                    if (PutText(e, act == "type", text)) return "edit";
                     Keyboard(w, n, e, act == "type", text);
                     return "keys";
                 case "check":
@@ -406,6 +409,8 @@ namespace Netie.Hands
             throw new HandsError("nothing here scrolls");
         }
 
+        public void Front(Win w) { BringFront(w); }
+
         static void BringFront(Win w)
         {
             IntPtr h = new IntPtr(w.Hwnd);
@@ -461,6 +466,27 @@ namespace Netie.Hands
             if (!Wait(delegate { return Inside(SafeFocus(w), e); }, 500)) throw new HandsError("the control did not take the keyboard");
         }
 
+        /// <summary>
+        /// A standard Windows box takes text by message, to that box and no other, wherever the keyboard is (EM_SETSEL,
+        /// EM_REPLACESEL; the person can undo it). Found better than keys on a real laptop, 2026-12-22.
+        /// </summary>
+        static bool PutText(AutomationElement e, bool replace, string text)
+        {
+            IntPtr h = new IntPtr(e.Current.NativeWindowHandle), r;
+            if (h == IntPtr.Zero) return false;
+            StringBuilder cls = new StringBuilder(64);
+            Native.GetClassNameW(h, cls, cls.Capacity);
+            string c = cls.ToString().ToLowerInvariant();
+            if (c != "edit" && !c.StartsWith("richedit", StringComparison.Ordinal)) return false;
+            IntPtr from = IntPtr.Zero;
+            if (!replace && Native.SendMessageTimeoutW(h, 0x000E, IntPtr.Zero, IntPtr.Zero, 2, 2000, out from) == IntPtr.Zero) return false;
+            if (Native.SendMessageTimeoutW(h, 0x00B1, from, replace ? new IntPtr(-1) : from, 2, 2000, out r) == IntPtr.Zero) return false;
+            string lines = text.Replace("\r\n", "\n").Replace("\n", "\r\n");
+            if (Native.SendMessageTimeoutText(h, 0x00C2, new IntPtr(1), lines, 2, 3000, out r) == IntPtr.Zero)
+                throw new HandsError("the box did not answer; look before trying again"); // it may still arrive, so no second try by keys
+            return true;
+        }
+
         static void Keyboard(Win w, Node n, AutomationElement e, bool replace, string text)
         {
             TextPattern tp = Pattern<TextPattern>(e, TextPattern.Pattern);
@@ -485,7 +511,8 @@ namespace Netie.Hands
             if (text.Length == 0) { SendKey(w, "delete"); return; }
             for (int i = 0; i < text.Length; i++)
             {
-                if (i % 20 == 0) SafeFocus(w); // checked again every few words, in case something pops up
+                if (i % 20 == 0) SafeFocus(w); // where in the window, every few words; which window, for every letter
+                if (Native.GetForegroundWindow() != new IntPtr(w.Hwnd)) throw new HandsError("another window came to the front after " + i + " letters, so typing stopped");
                 char c = text[i];
                 int vk = c == '\n' ? 0x0D : c == '\t' ? 0x09 : 0;
                 Send(new List<Native.Input> { vk != 0 ? Press(vk, 0) : Letter(c, 4), vk != 0 ? Press(vk, 2) : Letter(c, 6) });

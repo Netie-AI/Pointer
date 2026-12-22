@@ -18,6 +18,7 @@ namespace Netie.Hands
         readonly Dictionary<long, List<Thing>> _in = new Dictionary<long, List<Thing>>();
         bool _secure;
         string _soon;
+        bool _stuck;
         int _id;
 
         Win Open(string proc, string title, bool front)
@@ -40,7 +41,7 @@ namespace Netie.Hands
         {
             Win n = Open("notepad", "notes.txt - Notepad", true);
             Put(n, "document", "Text editor", "old text");
-            foreach (string b in new string[] { "Save", "Dead", "Rename", "Popup", "Popup bank", "Vanish", "Slow", "Mouse only", "Quit", "Lock", "Bidi \u202egnp.exe" })
+            foreach (string b in new string[] { "Save", "Dead", "Rename", "Popup", "Popup bank", "Vanish", "Steal", "Steal and keep", "Slow", "Mouse only", "Quit", "Lock", "Bidi \u202egnp.exe" })
                 Put(n, "button", b, null);
             Put(n, "text", "Save", null).Depth = 2;                 // not a duplicate: it hangs under the last button
             Put(n, "check", "Word wrap", null).Toggle = 0;
@@ -125,11 +126,9 @@ namespace Netie.Hands
         {
             Console.Error.WriteLine("ACT " + act + " " + (n == null ? "window" : n.Name));
             Win real = _wins.Find(delegate(Win x) { return x.Hwnd == w.Hwnd; });
-            if (n == null)
-            {
-                if (act == "front") { foreach (Win x in _wins) x.Front = x.Hwnd == w.Hwnd; return "front"; }
-                return "keys";
-            }
+            Win top = _wins.Find(delegate(Win x) { return x.Front; });
+            Console.Error.WriteLine("LANDED " + (top == null ? "nowhere" : top.Proc)); // keys go to whatever is in front
+            if (n == null) return "keys";
             Node live = ((Thing)n.Raw).N;
             if (act == "type" || act == "add") { if (live.Name != "Stubborn") live.Value = act == "add" ? live.Value + text : text; return "value"; }
             if (act == "check") { if (live.Name != "Stuck") live.Toggle = 1; return "toggle"; }
@@ -148,11 +147,26 @@ namespace Netie.Hands
                 case "Quit": _wins.Remove(real); break;
                 case "Lock": _secure = true; break;
                 case "Go to bank": Named(w.Hwnd, "Shop").N.Value = "https://www.maybank2u.com.my/login"; break;
+                case "Steal": Steal(false); break;
+                case "Steal and keep": Steal(true); break;
                 case "Bank soon": _soon = "https://www.maybank2u.com.my/login"; break;
                 case "Elsewhere soon": _soon = "https://other.example/"; break;
                 case "Go elsewhere": Named(w.Hwnd, "Shop").N.Value = "https://other.example/"; break;
             }
             return "invoke";
+        }
+
+        public void Front(Win w)
+        {
+            Console.Error.WriteLine("FRONT " + w.Proc);
+            if (_stuck) return; // Windows may refuse to hand the front over
+            foreach (Win x in _wins) x.Front = x.Hwnd == w.Hwnd;
+        }
+
+        void Steal(bool stuck)
+        {
+            _stuck = stuck;
+            foreach (Win x in _wins) x.Front = x.Proc == "excel";
         }
 
         public void Start(string app)

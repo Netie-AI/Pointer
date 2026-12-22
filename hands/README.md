@@ -19,7 +19,7 @@ One reply for each `id`. Unknown fields are refused.
     {"id":1,"cmd":"hello","refuse":["words that close a window"]}
     {"id":2,"cmd":"windows"}
     {"id":3,"cmd":"see","window":"w1","find":"Save","since":"k7f3a.4","budget":4000,"picture":true}
-    {"id":4,"cmd":"do","look":"k7f3a.4","steps":[{"ref":"r12","act":"press","name":"Save","role":"button"}]}
+    {"id":4,"cmd":"do","look":"k7f3a.4","in":{"window":"w1","title":"notes.txt - Notepad","proc":"notepad"},"steps":[{"ref":"r12","act":"press","name":"Save","role":"button"}]}
     {"id":5,"cmd":"stop"}
 
 A look: `look k7f3a.4 w1 "notes.txt - Notepad" notepad`, then lines like `r16 edit "File name" ="a.txt" [focus]`.
@@ -35,6 +35,8 @@ pagedown, f2, f5, and ctrl with a s n z y f home end enter pageup pagedown. Esc 
 
 - A ref dies when its control is gone, renamed, or in a window that closed. It is refused, never guessed.
   The look id carries a tag for this run of the host, so a ref from before a restart is refused too.
+- Every list names its one window (ref, title, app). It must still be that window, and it must be in front before each step:
+  it is asked to the front once, and if another window keeps the front the list stops and nothing is sent.
 - All steps are checked, on a fresh look, before the first one runs. Each step is read back. The list stops at the first miss.
 - `press` cannot be checked in general. The note says what changed, or "nothing visible changed".
 - Refused: Windows security and permission windows, password managers, banks and payments, Claude, Pointer and
