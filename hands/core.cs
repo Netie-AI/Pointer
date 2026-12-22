@@ -1099,7 +1099,7 @@ namespace Netie.Hands
         {
             Thread worker = new Thread(Work);
             worker.IsBackground = true;
-            worker.SetApartmentState(ApartmentState.MTA); // UI Automation wants a thread that owns no window
+            worker.TrySetApartmentState(ApartmentState.MTA); // UI Automation wants a thread that owns no window
             worker.Start();
             Thread watch = new Thread(Watch);
             watch.IsBackground = true;

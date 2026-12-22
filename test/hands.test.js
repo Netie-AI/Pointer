@@ -21,6 +21,9 @@ const { createMcpAbi } = require("../electron/netie/mcp-abi");
 const { createCoordinator } = require("../electron/netie/coordinator");
 const { fakeHost, HANDS } = require("./hands/runtime");
 
+// A wait that never ends empties Node's event loop, and Node then leaves with 0. That is a failure here.
+process.exitCode = 1;
+
 let pass = 0;
 const fails = [];
 const open = [];
@@ -32,6 +35,7 @@ async function test(name, fn) {
   } catch (err) {
     fails.push(name);
     console.log("FAIL " + name + " -- " + err.message);
+    for (const h of open) if (h.log && fs.existsSync(h.log)) console.log(fs.readFileSync(h.log, "utf8").split("\n").filter((l) => l && !/^(ACT|LOOK) /.test(l)).slice(0, 12).join("\n"));
   } finally {
     while (open.length) open.pop().dispose();
   }

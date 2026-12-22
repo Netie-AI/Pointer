@@ -12,6 +12,9 @@ const path = require("path");
 const { createHands } = require("../hands/client");
 const { HANDS, shell, has } = require("./hands/runtime");
 
+// A wait that never ends empties Node's event loop, and Node then leaves with 0. That is a failure here.
+process.exitCode = 1;
+
 let pass = 0;
 const fails = [];
 async function test(name, fn) {
