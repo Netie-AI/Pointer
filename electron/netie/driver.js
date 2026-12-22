@@ -120,6 +120,13 @@ public class NetieInput {
     up[0].type=INPUT_MOUSE; up[0].mkhi.mi.dwFlags=MOUSEEVENTF_LEFTUP;
     SendInput(1,up,Marshal.SizeOf(typeof(INPUT)));
   }
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+  static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, System.Text.StringBuilder l, uint f, uint ms, out IntPtr r);
+  // Older boxes show UI Automation no text, so ask the box itself (WM_GETTEXT, 1 s at most).
+  public static string BoxText(IntPtr h) {
+    var sb = new System.Text.StringBuilder(200000); IntPtr r;
+    return SendMessageTimeout(h, 0x000D, (IntPtr)sb.Capacity, sb, 2, 1000, out r) == IntPtr.Zero ? null : sb.ToString();
+  }
   public static string FgInfo() {
     IntPtr h = GetForegroundWindow();
     var sb = new System.Text.StringBuilder(512);
@@ -173,6 +180,8 @@ while (-not $done) {
             $have = $pat.DocumentRange.GetText(200000)
           } elseif ($el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pat)) {
             $have = $pat.Current.Value
+          } elseif ($el.Current.NativeWindowHandle -ne 0) {
+            $have = [NetieInput]::BoxText([IntPtr]$el.Current.NativeWindowHandle)
           }
           if ($null -ne $have -and $have.Length -lt 200000) {
             $r.holds = [bool](($have -replace '\\s+', ' ').Contains($want.Trim()))
