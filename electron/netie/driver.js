@@ -92,6 +92,9 @@ public class NetieInput {
       a[0].mkhi.ki.wScan=(ushort)c; a[0].mkhi.ki.dwFlags=KEYEVENTF_UNICODE;
       a[1].mkhi.ki.wScan=(ushort)c; a[1].mkhi.ki.dwFlags=KEYEVENTF_UNICODE|KEYEVENTF_KEYUP;
       SendInput(2,a,Marshal.SizeOf(typeof(INPUT)));
+      // Windows 11 Notepad reads the character late: sent back to back, "Netie laptop"
+      // arrived as "Netie cccccc" (every later letter became the last one).
+      System.Threading.Thread.Sleep(10);
     }
   }
   public static void TapVk(byte vk) {
@@ -158,6 +161,24 @@ while (-not $done) {
         [NetieInput]::Wheel([int]$m.delta)
       }
       'type'  { [NetieInput]::TypeUnicode([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.b64))) }
+      'holds' {
+        # Does the focused box hold this text? Only yes, no or "cannot tell" goes back.
+        $r.holds = $null
+        Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes | Out-Null
+        $want = ([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.b64))) -replace '\\s+', ' '
+        $el = [System.Windows.Automation.AutomationElement]::FocusedElement
+        if ($null -ne $el -and -not $el.Current.IsPassword) {
+          $have = $null; $pat = $null
+          if ($el.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pat)) {
+            $have = $pat.DocumentRange.GetText(200000)
+          } elseif ($el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pat)) {
+            $have = $pat.Current.Value
+          }
+          if ($null -ne $have -and $have.Length -lt 200000) {
+            $r.holds = [bool](($have -replace '\\s+', ' ').Contains($want.Trim()))
+          }
+        }
+      }
       'tap'   { [NetieInput]::TapVk([byte]$m.vk) }
       'combo' { [NetieInput]::Combo([byte[]]$m.mods, [byte]$m.vk) }
       'clip_set' {
@@ -607,8 +628,22 @@ class InputDriver {
     const s = String(text ?? "");
     this.last = { op: "type", len: s.length };
     if (this.dryRun) return this.last;
-    await this._send({ op: "type", b64: Buffer.from(s, "utf8").toString("base64") });
+    // Letters are paced, so long text goes in pieces and no piece hits the op timeout.
+    const letters = Array.from(s);
+    for (let i = 0; i < letters.length; i += 100) {
+      const part = letters.slice(i, i + 100).join("");
+      await this._send({ op: "type", b64: Buffer.from(part, "utf8").toString("base64") });
+    }
     return this.last;
+  }
+
+  /** true or false when the focused box can be read back, null when it cannot. */
+  async holdsText(text) {
+    if (this.dryRun || !String(text ?? "").trim()) return null;
+    await sleep(150);
+    const b64 = Buffer.from(String(text), "utf8").toString("base64");
+    const r = await this._send({ op: "holds", b64 }).catch(() => null);
+    return r && typeof r.holds === "boolean" ? r.holds : null;
   }
 
   async press(key) {
@@ -722,7 +757,19 @@ class InputDriver {
     if (/[\r\n|&<>^]/.test(s)) throw new Error("open target rejected");
     this.last = { op: "open", target: s.slice(0, 240) };
     if (this.dryRun) return this.last;
+    const before = await this.foreground().catch(() => null);
     await this._send({ op: "open", b64: Buffer.from(s, "utf8").toString("base64") });
+    // The next step types into whatever is in front, so wait for the new window to be there.
+    this.last.cameToFront = null;
+    if (before && before.hwnd !== "0") {
+      this.last.cameToFront = false;
+      for (let i = 0; i < 40 && !this.last.cameToFront; i += 1) {
+        await sleep(200);
+        const now = await this.foreground().catch(() => null);
+        this.last.cameToFront = Boolean(now && now.hwnd !== "0" && now.hwnd !== before.hwnd);
+      }
+      if (this.last.cameToFront) await sleep(400);
+    }
     return this.last;
   }
 
@@ -760,7 +807,7 @@ class InputDriver {
       case "observe":
       case "read":
       case "wait":
-        await sleep(Number(action.ms) || 150);
+        await sleep(Math.min(10000, Number(action.ms ?? action.value) || 150));
         return { ok: true, noop: true, type };
 
       case "movecursor":
@@ -804,6 +851,12 @@ class InputDriver {
         }
         await this.typeText(action.value ?? "");
         const out = { ok: true, type, typed: String(action.value ?? "").length, focused };
+        const holds = await this.holdsText(action.value);
+        if (holds !== null) out.readBack = holds;
+        if (holds === false) {
+          out.ok = false;
+          out.error = "typed, but the box does not read back as that text; look before going on";
+        }
         if (focused) {
           out.x = sx;
           out.y = sy;
@@ -887,11 +940,13 @@ class InputDriver {
         const target = action.url || action.href || action.path || action.value || action.target;
         if (!target) return { ok: false, error: "open/navigate needs url or path" };
         try {
-          await this.openTarget(target);
+          const { cameToFront } = await this.openTarget(target);
+          const out = { ok: true, type, target: String(target).slice(0, 240) };
+          if (typeof cameToFront === "boolean") out.cameToFront = cameToFront;
+          return out;
         } catch (err) {
           return { ok: false, error: String(err.message || err) };
         }
-        return { ok: true, type, target: String(target).slice(0, 240) };
       }
 
       case "word_docx_write": {

@@ -291,6 +291,40 @@ test("keysHeld reports the worker down flag", async () => {
   d.dispose();
 });
 
+test("typed text that does not read back is a failure, not ok", async () => {
+  for (const [holds, ok] of [[true, true], [false, false], [null, true]]) {
+    const state = {};
+    const d = new InputDriver({ spawnImpl: fakeSpawn((m) => (m.op === "holds" ? { holds } : null), state) });
+    const out = await d.perform({ type: "type", value: "Netie laptop" });
+    assert.strictEqual(out.ok, ok);
+    assert.strictEqual("readBack" in out, holds !== null);
+    d.dispose();
+  }
+});
+
+test("long text goes in pieces and keeps every letter", async () => {
+  const state = {};
+  const d = new InputDriver({ spawnImpl: fakeSpawn(null, state) });
+  const text = "\u{1F600}abc \u4F59\u5EFA\u5B8F ".repeat(40);
+  await d.typeText(text);
+  const parts = state.ops.filter((o) => o.op === "type").map((o) => Buffer.from(o.b64, "base64").toString("utf8"));
+  assert.ok(parts.length > 1);
+  assert.strictEqual(parts.join(""), text);
+  d.dispose();
+});
+
+test("open waits until the new window is in front", async () => {
+  const state = {};
+  let looks = 0;
+  const d = new InputDriver({
+    spawnImpl: fakeSpawn((m) => (m.op === "fg" ? { hwnd: (looks += 1) < 4 ? "1" : "2" } : null), state),
+  });
+  const out = await d.perform({ type: "open", value: "notepad" });
+  assert.strictEqual(out.cameToFront, true);
+  assert.ok(looks >= 4);
+  d.dispose();
+});
+
 (async () => {
   for (const { name, fn } of tests) {
     try {
