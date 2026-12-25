@@ -176,6 +176,31 @@ function rig({ initial = "", onCopy = null } = {}) {
     assert.notDeepStrictEqual(fs.readdirSync(SINK).sort(), sinkBefore, "the test sink was not written");
   });
 
+  await check("the copy recipe never selects more than the user selected", async () => {
+    // "copy this" when the selection is already on the clipboard: nothing
+    // changes, the verify retries, and Ctrl+A in that retry would copy the lot.
+    const pressed = [];
+    let clip = "my selection";
+    let selected = "my selection";
+    const { driver } = rig();
+    driver.clipboardGet = async () => ({ ok: true, text: clip });
+    driver.press = async (combo) => {
+      pressed.push(combo);
+      if (combo === "ctrl+a") selected = "the whole document";
+      if (combo === "ctrl+c") clip = selected;
+      return { ok: true };
+    };
+    // Through the plan guard, as the app runs it: the flag must survive it.
+    const plan = reviewPlan(RECIPES.copy.actions.map((a) => ({ ...a })), {}).actions;
+    assert.strictEqual(plan.length, RECIPES.copy.actions.length);
+    let last;
+    for (const a of plan) last = a.type === "press" ? await driver.press(a.value) : await driver.perform(a);
+    assert.deepStrictEqual(pressed, ["ctrl+c", "ctrl+c"], "the retry must press ctrl+c only");
+    assert.strictEqual(clip, "my selection", "the clipboard ended up with more than the selection");
+    assert.strictEqual(last.ok, false);
+    assert.ok(/already on the clipboard/.test(last.error), `reason was: ${last.error}`);
+  });
+
   await check("an explicit source still wins over the baseline", async () => {
     // The #11 path must be untouched by this: when the action carries a source,
     // that is what is compared, and the baseline is irrelevant.
