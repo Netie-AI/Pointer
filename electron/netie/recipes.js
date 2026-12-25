@@ -14,7 +14,8 @@ const RECIPES = Object.freeze({
       { type: "clipboard_baseline" },
       { type: "press", value: "ctrl+c" },
       { type: "wait", ms: 120 },
-      { type: "clipboard_verify" },
+      // The user chose what to copy, so the retry must not select everything.
+      { type: "clipboard_verify", keepSelection: true },
     ]),
   }),
   paste: Object.freeze({

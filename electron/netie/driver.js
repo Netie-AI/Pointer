@@ -758,16 +758,21 @@ class InputDriver {
    * Re-copies once before refusing, matching the behaviour the explicit-source
    * path already had.
    *
+   * `keepSelection` is for copying what the user selected: the retry presses
+   * Ctrl+C only, because Ctrl+A would replace their selection with everything.
+   *
    * @returns {Promise<{ok:boolean, text:string, reason?:string, baselineLen?:number, clipLen?:number}>}
    */
-  async _provenCopy(current) {
+  async _provenCopy(current, { keepSelection = false } = {}) {
     const baseline = this.clipboardBaseline ? this.clipboardBaseline.text : "";
     let text = current;
     if (text !== baseline && text.length) return { ok: true, text };
 
     // One retry, same as the explicit-source path.
-    await this.press("ctrl+a");
-    if (!this.dryRun) await sleep(80);
+    if (!keepSelection) {
+      await this.press("ctrl+a");
+      if (!this.dryRun) await sleep(80);
+    }
     await this.press("ctrl+c");
     if (!this.dryRun) await sleep(120);
     const again = await this.clipboardGet();
@@ -784,8 +789,11 @@ class InputDriver {
       // act on is barely better than the silent success it replaced (R-0011).
       reason:
         `clipboard unchanged after copy (${baseline.length} chars before, ` +
-        `${text.length} after) - the copy did not happen. In a terminal Ctrl+C ` +
-        `interrupts rather than copies; select and copy manually, then retry.`,
+        `${text.length} after) - ` +
+        (keepSelection
+          ? `nothing was selected, or the selection was already on the clipboard. `
+          : `the copy did not happen. `) +
+        `In a terminal Ctrl+C interrupts rather than copies; select and copy manually, then retry.`,
     };
   }
 
@@ -1104,7 +1112,7 @@ class InputDriver {
           // Without a source this degraded to "the clipboard is not empty",
           // which stale content passes trivially. Use the baseline instead (#16).
           if (this.clipboardBaseline) {
-            const proof = await this._provenCopy(text);
+            const proof = await this._provenCopy(text, { keepSelection: action.keepSelection === true });
             if (!proof.ok) return { ok: false, type, error: proof.reason, ...proof };
             return { ok: true, type, clipLen: proof.text.length, text: proof.text };
           }
