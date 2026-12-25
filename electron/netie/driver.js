@@ -92,6 +92,9 @@ public class NetieInput {
       a[0].mkhi.ki.wScan=(ushort)c; a[0].mkhi.ki.dwFlags=KEYEVENTF_UNICODE;
       a[1].mkhi.ki.wScan=(ushort)c; a[1].mkhi.ki.dwFlags=KEYEVENTF_UNICODE|KEYEVENTF_KEYUP;
       SendInput(2,a,Marshal.SizeOf(typeof(INPUT)));
+      // Windows 11 Notepad reads the character late: sent back to back, "Netie laptop"
+      // arrived as "Netie cccccc" (every later letter became the last one).
+      System.Threading.Thread.Sleep(10);
     }
   }
   public static void TapVk(byte vk) {
@@ -116,6 +119,32 @@ public class NetieInput {
     INPUT[] up = new INPUT[1];
     up[0].type=INPUT_MOUSE; up[0].mkhi.mi.dwFlags=MOUSEEVENTF_LEFTUP;
     SendInput(1,up,Marshal.SizeOf(typeof(INPUT)));
+  }
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+  static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, System.Text.StringBuilder l, uint f, uint ms, out IntPtr r);
+  // Older boxes show UI Automation no text, so ask the box itself (WM_GETTEXT, 1 s at most).
+  public static string BoxText(IntPtr h) {
+    var sb = new System.Text.StringBuilder(200000); IntPtr r;
+    return SendMessageTimeout(h, 0x000D, (IntPtr)sb.Capacity, sb, 2, 1000, out r) == IntPtr.Zero ? null : sb.ToString();
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  public struct GUITHREADINFO {
+    public int cbSize; public int flags; public IntPtr hwndActive; public IntPtr hwndFocus; public IntPtr hwndCapture;
+    public IntPtr hwndMenuOwner; public IntPtr hwndMoveSize; public IntPtr hwndCaret; public RECT rcCaret;
+  }
+  [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+  static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint f, uint ms, out IntPtr r);
+  // Put the text at the cursor of a standard Windows box (EM_REPLACESEL, can be undone).
+  // Pressed keys can arrive changed: Notepad turned "Invoice 1042, RM" into "Invoice 4442,MMM".
+  public static bool PutText(string s) {
+    var g = new GUITHREADINFO(); g.cbSize = Marshal.SizeOf(typeof(GUITHREADINFO));
+    if (!GetGUIThreadInfo(0, ref g) || g.hwndFocus == IntPtr.Zero) return false;
+    var c = new System.Text.StringBuilder(64); GetClassName(g.hwndFocus, c, 64);
+    if (!System.Text.RegularExpressions.Regex.IsMatch(c.ToString(), "^(Edit|RichEdit.*)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return false;
+    IntPtr r;
+    return SendMessageTimeout(g.hwndFocus, 0x00C2, (IntPtr)1, s.Replace("\\r\\n","\\n").Replace("\\n","\\r\\n"), 2, 3000, out r) != IntPtr.Zero;
   }
   public static string FgInfo() {
     IntPtr h = GetForegroundWindow();
@@ -158,6 +187,27 @@ while (-not $done) {
         [NetieInput]::Wheel([int]$m.delta)
       }
       'type'  { [NetieInput]::TypeUnicode([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.b64))) }
+      'put'   { $r.put = [NetieInput]::PutText([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.b64))) }
+      'holds' {
+        # Does the focused box hold this text? Only yes, no or "cannot tell" goes back.
+        $r.holds = $null; $r.why = 'nothing focused'
+        Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes | Out-Null
+        $want = ([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.b64))) -replace '\\s+', ' '
+        $el = [System.Windows.Automation.AutomationElement]::FocusedElement
+        if ($null -ne $el -and -not $el.Current.IsPassword) {
+          $have = $null; $pat = $null; $r.why = 'no text in ' + $el.Current.ClassName
+          if ($el.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pat)) {
+            $have = $pat.DocumentRange.GetText(200000)
+          } elseif ($el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pat)) {
+            $have = $pat.Current.Value
+          } elseif ($el.Current.NativeWindowHandle -ne 0) {
+            $have = [NetieInput]::BoxText([IntPtr]$el.Current.NativeWindowHandle)
+          }
+          if ($null -ne $have -and $have.Length -lt 200000) {
+            $r.holds = [bool](($have -replace '\\s+', ' ').Contains($want.Trim()))
+          }
+        }
+      }
       'tap'   { [NetieInput]::TapVk([byte]$m.vk) }
       'combo' { [NetieInput]::Combo([byte[]]$m.mods, [byte]$m.vk) }
       'clip_set' {
@@ -317,6 +367,11 @@ function coworkerOutcome(type, result, extra = {}) {
   return { type, ...result, ...extra, ok, ...(error ? { error } : {}) };
 }
 
+/** Windows allows 32,767 characters on a command line, so indents and blank lines stay here. */
+function shortScript() {
+  return WORKER_SCRIPT.replace(/^[ \t]+/gm, "").replace(/^(\/\/|#).*\n/gm, "").replace(/\n{2,}/g, "\n");
+}
+
 class InputDriver {
   /**
    * @param {object} [opts]
@@ -375,7 +430,7 @@ class InputDriver {
 
   _ensureWorker() {
     if (this._worker) return this._worker;
-    const encoded = Buffer.from(WORKER_SCRIPT, "utf16le").toString("base64");
+    const encoded = Buffer.from(shortScript(), "utf16le").toString("base64");
     const child = this._spawn(
       "powershell.exe",
       ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
@@ -607,8 +662,27 @@ class InputDriver {
     const s = String(text ?? "");
     this.last = { op: "type", len: s.length };
     if (this.dryRun) return this.last;
-    await this._send({ op: "type", b64: Buffer.from(s, "utf8").toString("base64") });
+    const whole = Buffer.from(s, "utf8").toString("base64");
+    const put = s ? await this._send({ op: "put", b64: whole }).catch(() => null) : null;
+    this.last.via = put && put.put === true ? "put" : "keys";
+    if (this.last.via === "put") return this.last;
+    // Letters are paced, so long text goes in pieces and no piece hits the op timeout.
+    const letters = Array.from(s);
+    for (let i = 0; i < letters.length; i += 100) {
+      const part = letters.slice(i, i + 100).join("");
+      await this._send({ op: "type", b64: Buffer.from(part, "utf8").toString("base64") });
+    }
     return this.last;
+  }
+
+  /** true or false when the focused box can be read back, null when it cannot. */
+  async holdsText(text) {
+    if (this.dryRun || !String(text ?? "").trim()) return null;
+    await sleep(150);
+    const b64 = Buffer.from(String(text), "utf8").toString("base64");
+    const r = await this._send({ op: "holds", b64 }).catch((err) => ({ why: err.message }));
+    this.lastReadBack = r || null; // why it could not tell, for the log and the live test
+    return r && typeof r.holds === "boolean" ? r.holds : null;
   }
 
   async press(key) {
@@ -722,7 +796,19 @@ class InputDriver {
     if (/[\r\n|&<>^]/.test(s)) throw new Error("open target rejected");
     this.last = { op: "open", target: s.slice(0, 240) };
     if (this.dryRun) return this.last;
+    const before = await this.foreground().catch(() => null);
     await this._send({ op: "open", b64: Buffer.from(s, "utf8").toString("base64") });
+    // The next step types into whatever is in front, so wait for the new window to be there.
+    this.last.cameToFront = null;
+    if (before && before.hwnd !== "0") {
+      this.last.cameToFront = false;
+      for (let i = 0; i < 40 && !this.last.cameToFront; i += 1) {
+        await sleep(200);
+        const now = await this.foreground().catch(() => null);
+        this.last.cameToFront = Boolean(now && now.hwnd !== "0" && now.hwnd !== before.hwnd);
+      }
+      if (this.last.cameToFront) await sleep(400);
+    }
     return this.last;
   }
 
@@ -760,7 +846,7 @@ class InputDriver {
       case "observe":
       case "read":
       case "wait":
-        await sleep(Number(action.ms) || 150);
+        await sleep(Math.min(10000, Number(action.ms ?? action.value) || 150));
         return { ok: true, noop: true, type };
 
       case "movecursor":
@@ -804,6 +890,12 @@ class InputDriver {
         }
         await this.typeText(action.value ?? "");
         const out = { ok: true, type, typed: String(action.value ?? "").length, focused };
+        const holds = await this.holdsText(action.value);
+        if (holds !== null) out.readBack = holds;
+        if (holds === false) {
+          out.ok = false;
+          out.error = "typed, but the box does not read back as that text; look before going on";
+        }
         if (focused) {
           out.x = sx;
           out.y = sy;
@@ -887,11 +979,13 @@ class InputDriver {
         const target = action.url || action.href || action.path || action.value || action.target;
         if (!target) return { ok: false, error: "open/navigate needs url or path" };
         try {
-          await this.openTarget(target);
+          const { cameToFront } = await this.openTarget(target);
+          const out = { ok: true, type, target: String(target).slice(0, 240) };
+          if (typeof cameToFront === "boolean") out.cameToFront = cameToFront;
+          return out;
         } catch (err) {
           return { ok: false, error: String(err.message || err) };
         }
-        return { ok: true, type, target: String(target).slice(0, 240) };
       }
 
       case "word_docx_write": {
@@ -921,6 +1015,24 @@ class InputDriver {
           stem: action.stem,
         });
         this.last = { op: "word_docx_append", ...result };
+        return coworkerOutcome(type, result);
+      }
+
+      case "excel_xlsx_chart": {
+        // API-first coworker: OOXML chart workbook (no Excel focus steal, no Windows-MCP).
+        const { writeXlsxChart } = require("./excel-coworker");
+        const result = writeXlsxChart({
+          value: action.value ?? action.text ?? "",
+          categories: action.categories,
+          values: action.values,
+          title: action.title,
+          seriesName: action.seriesName,
+          chartType: action.chartType || action.kind,
+          path: action.path || undefined,
+          dryRun: this.dryRun,
+          stem: action.stem || "pointer-chart",
+        });
+        this.last = { op: "excel_xlsx_chart", ...result };
         return coworkerOutcome(type, result);
       }
 
@@ -1011,4 +1123,5 @@ class InputDriver {
   }
 }
 
-module.exports = { InputDriver, coworkerOutcome, VK, MOD_VK, parseKeyCombo, vkOf, attachWindowBox };
+module.exports = {
+  shortScript, InputDriver, coworkerOutcome, VK, MOD_VK, parseKeyCombo, vkOf, attachWindowBox };

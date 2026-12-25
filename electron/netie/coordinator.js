@@ -27,6 +27,20 @@ function nowMs(clock) {
   return typeof clock === "function" ? clock() : Date.now();
 }
 
+const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
+
+/**
+ * Loopback alone does not keep the web out: any page open in a browser can post to 127.0.0.1, and a
+ * hostile name can point here. Pages must come from this same address; programs send no Origin at all.
+ */
+function fromThisComputer(req) {
+  const host = String((req.headers && req.headers.host) || "");
+  if (!LOOPBACK_HOST.test(host)) return false;
+  const origin = req.headers.origin;
+  if (origin === undefined) return true;
+  return String(origin).toLowerCase() === `http://${host}`.toLowerCase();
+}
+
 function queryFlag(url, name) {
   const v = String(url.searchParams.get(name) || "").trim().toLowerCase();
   return v === "1" || v === "true" || v === "yes";
@@ -204,6 +218,11 @@ function createCoordinator(opts = {}) {
 
   function handleHttp(req, res) {
     const url = new URL(req.url || "/", "http://127.0.0.1");
+    if (!fromThisComputer(req)) {
+      res.writeHead(403, { "content-type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({ ok: false, reason: "this address only answers programs and pages on this computer" }));
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/api/state") {
       res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
       res.end(JSON.stringify(snapshot()));
