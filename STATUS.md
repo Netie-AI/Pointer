@@ -16,7 +16,8 @@
    (English STT stays auto; Ctrl+Alt+L still English/Traditional Chinese).
    Teach LINE/PATH/BOX. `click window:` uses observed rects. Privacy
    and session chips. Copy/copy-all prove the clipboard changed before
-   paste. `GET /api/meeting?pack=1` is one shareable pack.
+   paste. HUD Report a problem copies diagnostics locally (no cloud).
+   `GET /api/meeting?pack=1` is one shareable pack.
    Dictation auto-stops at 120s. LIVE captions peek the open utterance
    (partials replace the tail; notes/scribe/commands stay final-only).
    `GET /api/observe?captions=1` is the same lines for agents.
@@ -29,7 +30,9 @@
    Meeting stack is Say this / Also / Don't say (never invent, never send).
    `/teach` is BOX walk + Got it Ask. `/workspace` This computer; Run
    refuses (P-06). Notes / Unsent mail / Needs you never Act. P-05 parked.
-3. **EPIC-P04 and EPIC-P07 remain open.** No GPLv3 dump.
+3. **EPIC-P04 and EPIC-P07 remain open.** Excel chart coworker is
+   `excel_xlsx_chart` OOXML (#64). Windows-MCP stays P-08 frozen.
+   No GPLv3 dump.
 
 ## Next
 

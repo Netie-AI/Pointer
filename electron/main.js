@@ -48,6 +48,8 @@ const { createMcpAbi } = require("./netie/mcp-abi");
 const { searchThenCraft, craftHint } = require("./netie/skill-search");
 const { detectUacc, computerStatus, computerObserve, privacyLabel, sessionLabel } = require("./netie/uacc");
 const { runComputerAct, planFromInstruction } = require("./netie/computer-act");
+const { createHands } = require("../hands/client");
+const { observeHands } = require("../hands/observe");
 const { shouldDictateIntoFocus, dictateSecureGoal } = require("./netie/dictate");
 const {
   buildScribeRequest,
@@ -227,7 +229,7 @@ const {
   describe: presenceDescribe,
 } = require("./netie/presence");
 const { FeatureFlags } = require("./netie/features");
-const { reviewPlan } = require("./netie/safety");
+const { reviewPlan, waitsForYes } = require("./netie/safety");
 const {
   STATES: ClickyStates,
   EVENTS: ClickyEvents,
@@ -401,6 +403,42 @@ async function cortexGate({ text }) {
   return { ok: true, safeText: gate.safeText || text };
 }
 
+// One long-lived reader of controls (hands/). It starts on the first hands look, not with the app.
+let liveHands = null;
+function hands() {
+  if (process.platform !== "win32" || !UIA_ENABLED || driver.dryRun) return null;
+  if (!liveHands) {
+    const refuse = String(process.env.NETIE_HANDS_REFUSE || "").split(";").map((s) => s.trim()).filter((s) => s.length >= 3);
+    liveHands = createHands({ refuse });
+  }
+  return liveHands;
+}
+
+/** Approved hands steps. They hold the desktop like any other plan: one at a time, and Esc stops them. */
+async function runHands(steps) {
+  const h = hands();
+  if (!h) return { ok: false, error: "hands are not available on this computer" };
+  if (planRunning) return { ok: false, error: "another plan is using this computer; try again when it is done" };
+  planRunning = true;
+  abortPlan = false;
+  grabKillSwitch();
+  sendHud({ type: "plan-running", on: true });
+  let stopped = false;
+  const watch = setInterval(() => {
+    if (!abortPlan || stopped) return;
+    stopped = true;
+    h.stop();
+  }, 40);
+  try {
+    return await h.do(steps);
+  } finally {
+    clearInterval(watch);
+    planRunning = false;
+    releaseKillSwitch();
+    sendHud({ type: "plan-running", on: false });
+  }
+}
+
 const liveMcp = createMcpAbi({
   search: (goal, params) =>
     searchThenCraft(goal, {
@@ -416,6 +454,7 @@ const liveMcp = createMcpAbi({
     return { ok: true, mode: getMode(mode).id, gated: false };
   },
   observe: async (params) => {
+    if (params && params.hands !== undefined) return observeHands(params.hands, hands());
     let foreground = null;
     let windows = [];
     let elements = [];
@@ -497,6 +536,7 @@ const liveMcp = createMcpAbi({
   act: (params) =>
     runComputerAct(params, {
       secure: cortexGate,
+      hands: { do: runHands },
       policy: () => settings.safetyPolicy(),
       matchRecipe,
       plan: async (instruction) => {
@@ -2896,7 +2936,7 @@ async function executeApproved(actions, opts = {}) {
         });
         continue;
       }
-      if (d === "approve" && !action._approved) {
+      if (waitsForYes(action)) {
         results.push({ action, ok: false, skipped: "not-approved" });
         continue;
       }
@@ -3044,6 +3084,11 @@ async function executeApproved(actions, opts = {}) {
       } else {
         outcome.verified = needsVerify ? outcome.verified : verdictWhenSkipped(verdict.reason);
         outcome.verifyReason = verdict.reason;
+        // The driver read the box itself: that is better proof than a picture we did not take.
+        if (outcome.readBack === true) {
+          outcome.verified = true;
+          outcome.verifyReason = "read-back";
+        }
       }
 
       demoDebug.recordStep(
@@ -5768,6 +5813,7 @@ app.on("will-quit", () => {
   resetTeachWalk();
   standingClock.reset();
   liveCoordinator.close().catch(() => {});
+  if (liveHands) liveHands.dispose();
   globalShortcut.unregisterAll();
   stopTicks();
   stopRecallDaemon();
