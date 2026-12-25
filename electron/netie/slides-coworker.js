@@ -26,6 +26,7 @@ const {
   sanctionedRoot,
   isTestProcess,
 } = require("./word-coworker");
+const { containPath } = require("./safe-path");
 
 /** EMU per inch. OOXML measures layout in English Metric Units. */
 const EMU_IN = 914400;
@@ -329,13 +330,19 @@ function defaultPptxPath(stem, stamp) {
  * has already done the damage by the time anyone reads the assertion.
  */
 function writePptx(opts = {}) {
-  const built = buildPptx(opts.deck);
-  if (!built.ok) return { ok: false, reason: built.reason, bytes: 0, problems: built.problems };
-
   const stamp = typeof opts.stamp === "string" ? opts.stamp : String(opts.stamp || "deck");
   const outPath = opts.path || defaultPptxPath(opts.stem, stamp);
 
-  if (!process.env.NETIE_WORD_OUT_DIR && isTestProcess() && !opts.path) {
+  // Same gate as writeDocx, in the same place. `path`, `stem` and `stamp` can
+  // all come from a model, and without this any of them could write a file
+  // anywhere the customer can (#15).
+  const contained = containPath(outPath, [sanctionedRoot()]);
+  if (!contained.ok) return { ok: false, reason: contained.reason, path: outPath, bytes: 0 };
+
+  const built = buildPptx(opts.deck);
+  if (!built.ok) return { ok: false, reason: built.reason, bytes: 0, problems: built.problems };
+
+  if (!process.env.NETIE_WORD_OUT_DIR && isTestProcess()) {
     return {
       ok: false,
       reason:
