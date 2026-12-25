@@ -9,7 +9,7 @@
 const assert = require("assert");
 const { EventEmitter } = require("events");
 const { PassThrough } = require("stream");
-const { InputDriver, VK, MOD_VK, parseKeyCombo, vkOf } = require("../electron/netie/driver");
+const { InputDriver, shortScript, VK, MOD_VK, parseKeyCombo, vkOf } = require("../electron/netie/driver");
 
 let pass = 0;
 const fails = [];
@@ -104,7 +104,7 @@ test("one persistent worker serves many ops; coords go through toPhysical", asyn
   await d.scroll(-240, { x: 50, y: 60 });
 
   assert.strictEqual(state.spawned, 1, "worker must be reused across ops");
-  const [click, move, type, combo, wheel] = state.ops;
+  const [click, move, type, combo, wheel] = state.ops.filter((o) => o.op !== "put");
   assert.deepStrictEqual(
     { op: click.op, x: click.x, y: click.y, right: click.right },
     { op: "click", x: 20, y: 40, right: false }
@@ -288,6 +288,56 @@ test("keysHeld reports the worker down flag", async () => {
   assert.strictEqual(r.ok, true);
   assert.strictEqual(r.down, true);
   assert.ok(state.ops.some((o) => o.op === "keys"));
+  d.dispose();
+});
+
+test("typed text that does not read back is a failure, not ok", async () => {
+  for (const [holds, ok] of [[true, true], [false, false], [null, true]]) {
+    const state = {};
+    const d = new InputDriver({ spawnImpl: fakeSpawn((m) => (m.op === "holds" ? { holds } : null), state) });
+    const out = await d.perform({ type: "type", value: "Netie laptop" });
+    assert.strictEqual(out.ok, ok);
+    assert.strictEqual("readBack" in out, holds !== null);
+    d.dispose();
+  }
+});
+
+test("long text goes in pieces and keeps every letter", async () => {
+  const state = {};
+  const d = new InputDriver({ spawnImpl: fakeSpawn(null, state) });
+  const text = "\u{1F600}abc \u4F59\u5EFA\u5B8F ".repeat(40);
+  await d.typeText(text);
+  const parts = state.ops.filter((o) => o.op === "type").map((o) => Buffer.from(o.b64, "base64").toString("utf8"));
+  assert.ok(parts.length > 1);
+  assert.strictEqual(parts.join(""), text);
+  d.dispose();
+});
+
+test("text goes straight into a standard box, and keys are the fallback", async () => {
+  for (const [put, via] of [[true, "put"], [false, "keys"]]) {
+    const state = {};
+    const d = new InputDriver({ spawnImpl: fakeSpawn((m) => (m.op === "put" ? { put } : null), state) });
+    await d.typeText("Invoice 1042");
+    assert.strictEqual(d.last.via, via);
+    assert.strictEqual(state.ops.some((o) => o.op === "type"), !put);
+    d.dispose();
+  }
+});
+
+test("the worker fits on a Windows command line", () => {
+  const size = Buffer.from(shortScript(), "utf16le").toString("base64").length;
+  assert.ok(size < 30000, `worker is ${size} characters`);
+});
+
+test("open waits until the new window is in front", async () => {
+  const state = {};
+  let looks = 0;
+  const d = new InputDriver({
+    spawnImpl: fakeSpawn((m) => (m.op === "fg" ? { hwnd: (looks += 1) < 4 ? "1" : "2" } : null), state),
+  });
+  const out = await d.perform({ type: "open", value: "notepad" });
+  assert.strictEqual(out.cameToFront, true);
+  assert.ok(looks >= 4);
   d.dispose();
 });
 

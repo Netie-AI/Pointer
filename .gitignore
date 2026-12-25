@@ -5,6 +5,8 @@ out/
 models/
 # Local transcripts and demo screenshots — user data, not source.
 demo-shots/
+hands/hands-report.*
+hands/hands-selftest*
 *.log
 .DS_Store
 .env
