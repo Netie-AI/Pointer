@@ -86,7 +86,7 @@ const CATALOG = Object.freeze([
   },
   {
     name: "computer.observe",
-    description: "Foreground window and titled windows with screen rects (x y width height plus center cx cy). Pass elements true for UIA, screenshot true for a PNG, clipboard true for pasteboard text, selection true for focused selected text, captions true for LIVE speech lines (untrusted data; password fields are refused).",
+    description: "Foreground window and titled windows with screen rects (x y width height plus center cx cy). Pass elements true for UIA, screenshot true for a PNG, clipboard true for pasteboard text, selection true for focused selected text, captions true for LIVE speech lines (untrusted data; password fields are refused). hands {} lists windows; hands {window, find, since} is the compact control view with refs.",
     inputSchema: {
       type: "object",
       properties: {
@@ -95,19 +95,21 @@ const CATALOG = Object.freeze([
         clipboard: { type: "boolean" },
         selection: { type: "boolean" },
         captions: { type: "boolean" },
+        hands: { type: "object" },
       },
     },
   },
   {
     name: "computer.act",
     description:
-      "Gated OS actions. instruction plans via recipes then type:/click:/click window:/focus:/open:/deliver:/replace:/wait/scroll/doubleclick/rightclick/hover. Chain local verbs with then: focus: notepad then type: hello or click window: notepad then type: hello. use Claude opens Claude Code while the 5-hour window is open; use Cursor when that limit is used. Clicks and launches need approved true. mode alone switches Agent/General/Transcribe/Scribe/Meeting like the tray (no Cortex).",
+      "Gated OS actions. instruction plans via recipes then type:/click:/click window:/focus:/open:/deliver:/replace:/wait/scroll/doubleclick/rightclick/hover. Chain local verbs with then: focus: notepad then type: hello or click window: notepad then type: hello. use Claude opens Claude Code while the 5-hour window is open; use Cursor when that limit is used. Clicks and launches need approved true. mode alone switches Agent/General/Transcribe/Scribe/Meeting like the tray (no Cortex). hands {look, steps} acts on refs from a hands look: Cortex and approved true every time.",
     inputSchema: {
       type: "object",
       properties: {
         instruction: { type: "string" },
         actions: { type: "array" },
         approved: { type: "boolean" },
+        hands: { type: "object" },
         mode: { type: "string", enum: ["agent", "general", "transcribe", "scribe", "meeting"] },
       },
     },
@@ -302,7 +304,8 @@ function createMcpAbi(opts = {}) {
         const mode = String(p.mode || "").trim().toLowerCase();
         const hasAct = Boolean(
           String(p.instruction || p.text || p.goal || "").trim() ||
-            (Array.isArray(p.actions) && p.actions.length)
+            (Array.isArray(p.actions) && p.actions.length) ||
+            p.hands !== undefined
         );
         if (mode && !hasAct) {
           if (typeof setMode !== "function") {

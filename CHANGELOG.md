@@ -2,6 +2,28 @@
 
 Append-only. Never edited, only added to. Newest first.
 
+## 2026-12-22 - Hands: one long-lived host for looking and acting (Netie PR 78 AMEND-F2)
+
+`hands/` is one Windows PowerShell process with a compact view of a window's
+controls and ref steps, instead of a new PowerShell for each look.
+`computer.observe {hands}` reads, `computer.act {hands}` acts. Every act needs
+Cortex `/dms/secure` and `approved: true`, whatever autoRunSensible says. Security,
+bank, password, command and approval windows are refused, and so are browsers
+whose address cannot be read. The coordinator now refuses requests from web
+pages (Origin) and foreign host names; before this any open page could post to
+`127.0.0.1:18010/mcp`. The self test passes with Notepad and Calculator on the
+windows-latest runner (`test/smoke/hands-live.smoke.js`). Not run yet: Excel,
+browsers, a laptop with a scaled display.
+
+## 2026-09-07 - POINTER-EXCEL-SAFE Excel chart API-first (#64)
+
+`excel_xlsx_chart` writes a chart-bearing `.xlsx` via OOXML/zip under the
+sanctioned out dir (same containment as Word). No Excel COM, no ribbon
+focus steal, no Windows-MCP (P-08 stays frozen). Empty series refuse.
+Act still fail-closes without Cortex `/dms/secure`; a pathful write still
+needs Affirm. Tests unzip `xl/charts/chart1.xml` and the sheet values
+(R-0001). Skipped test = fail (R-0002).
+
 ## 2026-09-04 - HUD Report a problem control (#29)
 
 Fixed top chrome has Report a problem (`#bugReportBtn` / `startBugReport`).
