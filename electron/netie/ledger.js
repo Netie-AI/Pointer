@@ -185,13 +185,40 @@ function createLedger(opts = {}) {
 
   const syncPath = () => path.join(dir, "sync.json");
 
-  function lastSynced() {
+  /**
+   * What Cortex has taken: everything up to `last`, plus `ahead` - ranges
+   * [from, to] taken after a record that is still waiting. One refused event
+   * must stay pending when the event after it goes through, so a single
+   * watermark is not enough.
+   */
+  function syncState() {
     try {
       const j = JSON.parse(fs.readFileSync(syncPath(), "utf8"));
-      return Number(j.lastSyncedSeq) || 0;
+      const ahead = (Array.isArray(j.ahead) ? j.ahead : []).filter(
+        (r) => Array.isArray(r) && Number.isInteger(r[0]) && Number.isInteger(r[1]) && r[0] <= r[1]
+      );
+      return { last: Number(j.lastSyncedSeq) || 0, ahead };
     } catch {
-      return 0;
+      return { last: 0, ahead: [] };
     }
+  }
+
+  function saveSync(last, ranges) {
+    const ahead = [];
+    let n = last;
+    for (const [from, to] of [...ranges].sort((a, b) => a[0] - b[0])) {
+      const tail = ahead[ahead.length - 1];
+      if (from <= n + 1) n = Math.max(n, to);
+      else if (tail && from <= tail[1] + 1) tail[1] = Math.max(tail[1], to);
+      else ahead.push([from, to]);
+    }
+    ensureDir();
+    fs.writeFileSync(syncPath(), JSON.stringify({ lastSyncedSeq: n, ahead }, null, 2), { mode: 0o600 });
+    return n;
+  }
+
+  function lastSynced() {
+    return syncState().last;
   }
 
   return {
@@ -303,15 +330,29 @@ function createLedger(opts = {}) {
 
     /** Records Cortex has not acknowledged. Never dropped, so an outage is recoverable. */
     pending(limit = 200) {
-      return this.read({ since: lastSynced(), limit });
+      const { last, ahead } = syncState();
+      const waiting = this.read({ since: last }).filter((r) => !ahead.some(([from, to]) => r.seq >= from && r.seq <= to));
+      return limit ? waiting.slice(-Math.max(0, limit)) : waiting;
     },
 
+    /** Cortex took this one record. Says nothing about the records before it. */
+    markDelivered(seq) {
+      const n = Number(seq);
+      if (!Number.isInteger(n) || n < 1) return lastSynced();
+      try {
+        const { last, ahead } = syncState();
+        return saveSync(last, [...ahead, [n, n]]);
+      } catch (err) {
+        onError(err);
+        return lastSynced();
+      }
+    },
+
+    /** Cortex has everything up to and including `seq`. */
     markSynced(seq) {
       try {
-        ensureDir();
-        const n = Math.max(lastSynced(), Number(seq) || 0);
-        fs.writeFileSync(syncPath(), JSON.stringify({ lastSyncedSeq: n }, null, 2), { mode: 0o600 });
-        return n;
+        const { last, ahead } = syncState();
+        return saveSync(Math.max(last, Number(seq) || 0), ahead);
       } catch (err) {
         onError(err);
         return lastSynced();

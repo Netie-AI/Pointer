@@ -213,6 +213,28 @@ test("pending tracks what Cortex has not acknowledged, and never drops it", () =
   assert.strictEqual(led.verify().ok, true, "marking synced does not touch the chain");
 });
 
+test("a record Cortex refused stays pending when a later one is taken", () => {
+  const dir = freshDir();
+  const led = createLedger({ dir });
+  for (let i = 0; i < 6; i += 1) led.append("clicks.action.executed", { i });
+  const waiting = () => createLedger({ dir }).pending().map((r) => r.seq);
+  led.markDelivered(1);
+  led.markDelivered(3); // 2 was refused
+  led.markDelivered(4);
+  led.markDelivered(6); // 5 was refused
+  assert.deepStrictEqual(waiting(), [2, 5]);
+  assert.strictEqual(led.lastSynced(), 1);
+  assert.deepStrictEqual(led.pending(1).map((r) => r.seq), [5]);
+  led.markDelivered(2);
+  assert.deepStrictEqual(waiting(), [5]);
+  assert.strictEqual(led.lastSynced(), 4);
+  led.markDelivered(5);
+  assert.deepStrictEqual(waiting(), []);
+  assert.strictEqual(led.lastSynced(), 6);
+  for (const bad of [0, -1, NaN, undefined, "x"]) led.markDelivered(bad);
+  assert.strictEqual(led.lastSynced(), 6);
+});
+
 test("appendAction records the gate that allowed the step, not just the step", () => {
   const led = createLedger({ dir: freshDir() });
   led.appendAction("clicks.action.executed", {

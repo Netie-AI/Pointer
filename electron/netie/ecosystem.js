@@ -355,9 +355,9 @@ class NetieEcosystem {
       // laptop, which serves 101 routes and none of them is /dms/audit/append.
       // Every audit call returned true and nothing was recorded anywhere.
       if (!res || res.ok !== true) return false;
-      // Only advance the sync watermark for an event that actually reached
-      // Cortex; the pending tail is what a later drain re-sends.
-      if (rec && this.ledger) this.ledger.markSynced(rec.seq);
+      // Mark this one record only. An earlier event Cortex refused is still
+      // pending, and stays in the tail a later drain re-sends.
+      if (rec && this.ledger) this.ledger.markDelivered(rec.seq);
       return true;
     } catch {
       // An audit outage must not stop (or silently enable) the user's action.

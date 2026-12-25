@@ -212,6 +212,22 @@ test("a rejection Cortex answered is not a delivery", async () => {
   }
 });
 
+test("an event Cortex refused stays pending after a later one is accepted", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "netie-eco-gap-"));
+  try {
+    const ledger = createLedger({ dir });
+    const cortex = (answer) => new NetieEcosystem({ ledger, fetchImpl: mockFetch([["/dms/audit/append", answer]]) });
+    const down = cortex({ ok: false, status: 500, json: {} });
+    const up = cortex({ json: { ok: true } });
+    assert.strictEqual(await down.audit("clicks.action.executed", { target: "Send" }), false);
+    assert.strictEqual(await up.audit("clicks.action.executed", { target: "Archive" }), true);
+    assert.strictEqual(up.auditHealth().pending, 1, "the refused event dropped out of the re-send tail");
+    assert.strictEqual(ledger.pending()[0].payload.target, "Send");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("an auth rejection is reported honestly too", async () => {
   // A stale NETIE_CORTEX_KEY is the quiet version of the same bug: everything
   // looks healthy while nothing is being recorded.
