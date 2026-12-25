@@ -2,6 +2,7 @@
 
 | Date | Topic | Keywords | Main idea | Path |
 |------|-------|----------|-----------|------|
+| 2026-09-06 | conflicting-prs-are-doc-conflicts | merge=union, gitattributes, governed docs, R-0013, stale branch | Twelve CONFLICTING PRs had zero code conflicts - all five contended files were governed docs; union for the append-only ones cuts each PR to one deliberate conflict | `2026-09-06_conflicting-prs-are-doc-conflicts.md` |
 | 2026-09-07 | excel-chart-api-first | excel_xlsx_chart, excel-coworker, OOXML, POINTER-EXCEL-SAFE, #64, R-0001, P-08 | Excel chart coworker writes a chart-bearing .xlsx via OOXML/zip under the sanctioned out dir (Word-style, no COM / Windows-MCP). Tests unzip chart1.xml and sheet values. Act still fail-closes without Cortex; pathful writes Affirm. | `2026-09-07_excel-chart-api-first.md` |
 | 2026-09-04 | hud-report | report a problem, HUD, bugReportBtn, startBugReport, #29, no cloud relay | Fixed top chrome Report a problem copies local diagnostics after human confirm. No cloud relay. Ticket #29 stays open. | `2026-09-04_hud-report.md` |
 | 2026-08-28 | agent-route-tokens | Claude 5-hour, Cursor, tokenUsage, computer.status.route, use_claude, use_cursor, reviewPlan, DR-0005 | Prefer Claude Code while the 5-hour window is open; instruction or limit-used opens Cursor. Token totals persist. Routing commands collapse to open-app recipes; build goals keep their text. Open still Cortex then reviewPlan. | `2026-08-28_agent-route-tokens.md` |
